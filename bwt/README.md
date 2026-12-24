@@ -17,7 +17,7 @@ The KeyBucket struct holds 2 Signing keys (private or public) in a stack like ma
 ## Functions
 
 ```go
-func NewKeyBucket(deleteTimeout ) (KeyBucket, error)
+func NewKeyBucket(deleteTimeout time.Duration) (KeyBucket, error)
 func KeyBucket.Add() error
 func KeyBucket.Rm() error
 
