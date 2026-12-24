@@ -1,0 +1,58 @@
+# Dependencies
+vendor/
+node_modules/
+
+# Generated Go files
+*_gen.go
+*_templ.go
+
+# Environment
+.env
+.env.*
+!.env.example
+!.env.ci
+
+# Secrets
+*.pem
+*.key
+*.crt
+
+# Runtime & generated
+.var/
+.tmp/
+var/
+tmp/
+out/
+dist/
+logs/
+*.cache
+*.log
+*.zip
+
+# Testing & code quality
+.infection/
+coverage/
+*.html.coverage
+*.lcov
+
+# Docker local overrides
+docker-compose.override.yml
+
+# Backups
+/backups/
+*.sql.gz
+*.sql.bz2
+
+# caches
+.eslintcache
+.cache
+*.tsbuildinfo
+
+# Editors & OS
+*.swp
+*.swo
+*~
+.idea
+.DS_Store
+Thumbs.db
+desktop.ini
