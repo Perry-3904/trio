@@ -1,4 +1,5 @@
 # Dependencies
+.direnv/
 vendor/
 node_modules/
 

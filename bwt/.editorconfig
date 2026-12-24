@@ -1,0 +1,17 @@
+# EditorConfig: https://editorconfig.org
+# Cross-editor formatting conventions.
+
+root = true
+
+# Project-wide defaults
+[*]
+indent_style = space
+indent_size = 3
+end_of_line = lf
+charset = utf-8
+trim_trailing_whitespace = true
+insert_final_newline = true
+
+# Markdown: trailing whitespace can represent intentional line breaks.
+[*.md]
+trim_trailing_whitespace = false
