@@ -15,4 +15,5 @@ type Issuer interface {
 // Compile-time checks that the structs satisfy the interfaces.
 var (
 	_ Issuer = (*NatsIssuer)(nil)
+   _ Issuer = (*NatsCachedIssuer)(nil)
 )
