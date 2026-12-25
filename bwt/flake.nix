@@ -36,7 +36,7 @@
 
       in {
          checks = forAllSystems (pkgs:
-            let 
+            let
                check = suffix: tags: pkgs.buildGo127Module {
                   pname = "${name}-${suffix}";
                   inherit version src vendorHash tags;
@@ -58,6 +58,14 @@
                   pkgs.golangci-lint
                   pkgs.flatbuffers # flatc, the schema compiler
                ];
+
+               shellHook = ''
+                  echo -e "Inside nix Shell (status: $IN_NIX_SHELL)"
+                  go version
+                  gopls version
+                  golangci-lint version
+                  flatc --version
+               '';
 
                # Fortify requires optimisation, which breaks delve's cgo debug builds.
                hardeningDisable = [ "fortify" ];

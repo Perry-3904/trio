@@ -1,7 +1,8 @@
 {
-    "recommendations": [
-        "golang.go",
-        "gaborv.flatbuffers",
-        "editorconfig.editorconfig"
-    ]
+   "recommendations": [
+      "jnoortheen.nix-ide",
+      "golang.go",
+      "gaborv.flatbuffers",
+      "editorconfig.editorconfig"
+   ]
 }

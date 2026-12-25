@@ -1,4 +1,4 @@
-namespace schema;
+namespace schema.token;
 
 table Header {
    version: ushort;
