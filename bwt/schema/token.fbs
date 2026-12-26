@@ -2,11 +2,11 @@ namespace schema;
 
 table Header {
    version: ushort;
-   key_id: string;
+   key_id: [ubyte];
 }
 
 table Meta {
-   id: string;
+   id: [ubyte];
    issued_at: ulong;
    expire_at: ulong;
    not_before: ulong;
@@ -15,7 +15,7 @@ table Meta {
 table Body {
    issuer: string;
    audience: string;
-   user_id: string;
+   subject: string;
 }
 
 table Token {
