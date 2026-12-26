@@ -1,1 +1,2 @@
-internal/schema/**/*.go
+*_gen.go
+*_fbs.go

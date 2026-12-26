@@ -51,12 +51,13 @@
          devShells = forAllSystems (pkgs: {
             # mkShell also provides a C compiler, which `go test -race` needs.
             default = pkgs.mkShell {
-               packages = [
-                  pkgs.go_1_27
-                  pkgs.gopls
-                  pkgs.delve
-                  pkgs.golangci-lint
-                  pkgs.flatbuffers # flatc, the schema compiler
+               packages = with pkgs; [
+                  go_1_27
+                  gopls
+                  delve
+                  golangci-lint
+                  mockgen
+                  flatbuffers # flatc, the schema compiler
                ];
 
                shellHook = ''
