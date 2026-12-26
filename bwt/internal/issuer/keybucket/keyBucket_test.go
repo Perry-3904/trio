@@ -1,389 +1,366 @@
 package keybucket_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/mldsa"
 	"errors"
-	"sync"
+	"slices"
 	"testing"
+	"testing/synctest"
 	"time"
 	"uuid"
 
-	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.uber.org/mock/gomock"
 
 	"codeberg.org/sneera-p/trio/bwt/internal/issuer/keybucket"
-	verifierbucket "codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
+	"codeberg.org/sneera-p/trio/bwt/test/mocks"
 )
 
-// mockBucketFunc returns an issuer and a verifier that share the same empty
-// storage. Public keys expire after ttl.
-type mockBucketFunc func(t *testing.T, ttl time.Duration) (keybucket.Issuer, verifierbucket.Verifier)
+var errOutage = errors.New("outage")
 
-func TestNatsIssuer(t *testing.T) {
-	testKeyBucket(t, mockJetstreamBucket)
-}
-
-func TestNatsCachedIssuer(t *testing.T) {
-	testKeyBucket(t, func(t *testing.T, ttl time.Duration) (keybucket.Issuer, verifierbucket.Verifier) {
-		private, public := mockJetstreamKV(t)
-		return newCached(t, private, public, ttl), verifierbucket.NewNatsVerifier(public)
+// forEachIssuer runs test on both implementations. Set up the mocks before
+// calling newIssuer, because the cached one reads the key at once.
+func forEachIssuer(t *testing.T, test func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer)) {
+	t.Run("NatsIssuer", func(t *testing.T) {
+		m := newMockBuckets(t)
+		test(t, m, func() keybucket.Issuer {
+			return keybucket.NewNatsIssuer(m.private, m.public, time.Hour)
+		})
+	})
+	t.Run("NatsCachedIssuer", func(t *testing.T) {
+		m := newMockBuckets(t)
+		test(t, m, func() keybucket.Issuer { return newCachedIssuer(t, m) })
 	})
 }
 
-func testKeyBucket(t *testing.T, mockBucket mockBucketFunc) {
-	t.Run("Empty", func(t *testing.T) {
-		bucket, _ := mockBucket(t, time.Hour)
-		_, _, err := bucket.Key(t.Context())
-		wantNotFound(t, err)
+// Nothing overridden: both buckets are empty.
+func TestMockKeyMissing(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		if _, _, err := newIssuer().Key(t.Context()); !errors.Is(err, jetstream.ErrKeyNotFound) {
+			t.Fatalf("Key: err = %v; want ErrKeyNotFound", err)
+		}
 	})
+}
 
-	t.Run("Rotate Replaces Current Key", func(t *testing.T) {
-		bucket, verifier := mockBucket(t, time.Hour)
+func TestMockRotate(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		m.remember(t)
+		issuer := newIssuer()
 
-		seen := make(map[uuid.UUID]bool)
-		for range 3 {
-			id := rotate(t, bucket)
-			if seen[id] {
-				t.Fatalf("Rotate reused id %v", id)
+		for range 2 {
+			m.calls = nil
+			id, err := issuer.Rotate(t.Context())
+			if err != nil {
+				t.Fatal(err)
 			}
-			seen[id] = true
-			wantCurrent(t, bucket, id)
-			wantVerifies(t, bucket, verifier)
+
+			// Verifiers must know a key before anything is signed with it.
+			if want := []string{"public.Create", "private.Put"}; !slices.Equal(m.calls, want) {
+				t.Fatalf("calls = %v; want %v", m.calls, want)
+			}
+
+			gotID, key, err := issuer.Key(t.Context())
+			if err != nil || gotID != id {
+				t.Fatalf("Key() = %v, %v; want %v", gotID, err, id)
+			}
+
+			// The public bucket must hold the public key, and only that.
+			if !bytes.Equal(m.publicKeys[id.String()], key.PublicKey().Bytes()) {
+				t.Fatal("the public bucket doesn't hold the public key under its id")
+			}
 		}
-	})
-
-	t.Run("Rotate Keeps Old Public Keys", func(t *testing.T) {
-		bucket, verifier := mockBucket(t, time.Hour)
-
-		var ids []uuid.UUID
-		for range 5 {
-			ids = append(ids, rotate(t, bucket))
+		if len(m.publicKeys) != 2 {
+			t.Fatalf("%d public keys after 2 rotations; want 2", len(m.publicKeys))
 		}
-		for _, id := range ids {
-			wantTrusted(t, verifier, id)
-		}
-	})
-
-	t.Run("Public Key Expires", func(t *testing.T) {
-		bucket, verifier := mockBucket(t, time.Second) // the shortest NATS allows
-
-		id := rotate(t, bucket)
-		wantTrusted(t, verifier, id)
-		wantUntrusted(t, verifier, id)
-	})
-
-	t.Run("Revoke Removes All Old Keys", func(t *testing.T) {
-		bucket, verifier := mockBucket(t, time.Hour)
-
-		var ids []uuid.UUID
-		for range 3 {
-			ids = append(ids, rotate(t, bucket))
-		}
-		revoke(t, bucket)
-
-		for _, id := range ids {
-			wantUntrusted(t, verifier, id)
-		}
-		// Signing must go on, with a key that verifiers accept.
-		wantVerifies(t, bucket, verifier)
-	})
-
-	t.Run("Concurrent Rotate", func(t *testing.T) {
-		bucket, verifier := mockBucket(t, time.Hour)
-
-		var wg sync.WaitGroup
-		for range 8 {
-			wg.Go(func() {
-				if _, err := bucket.Rotate(t.Context()); err != nil {
-					t.Error(err)
-				}
-			})
-		}
-		wg.Wait()
-		wantVerifies(t, bucket, verifier)
-	})
-
-	t.Run("Context Cancelled", func(t *testing.T) {
-		bucket, _ := mockBucket(t, time.Hour)
-		id := rotate(t, bucket)
-
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-
-		if _, err := bucket.Rotate(ctx); !errors.Is(err, context.Canceled) {
-			t.Errorf("Rotate: err = %v; want context.Canceled", err)
-		}
-		wantCurrent(t, bucket, id)
 	})
 }
 
-// The private key must never be readable by verifiers.
-func TestNatsIssuerKeepsPrivateKeyPrivate(t *testing.T) {
-	private, public := mockJetstreamKV(t)
-	bucket := keybucket.NewNatsIssuer(private, public, time.Hour)
-	id := rotate(t, bucket)
+// If the public key can't be published, the current key must not change.
+func TestMockRotatePublicFails(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		m.public.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(uint64(0), errOutage)
+		m.private.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
 
-	keys, err := public.Keys(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(keys) != 1 || keys[0] != id.String() {
-		t.Fatalf("public bucket has %v; want only %v", keys, id)
-	}
-
-	entry, err := public.Get(t.Context(), id.String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := len(entry.Value()), mldsa.MLDSA44().PublicKeySize(); got != want {
-		t.Fatalf("public entry is %d bytes; want a %d byte public key", got, want)
-	}
+		if id, err := newIssuer().Rotate(t.Context()); !errors.Is(err, errOutage) || id != uuid.Nil() {
+			t.Fatalf("Rotate = %v, %v; want no id, %v", id, err, errOutage)
+		}
+	})
 }
 
-func TestNatsIssuerMalformedKey(t *testing.T) {
-	private, public := mockJetstreamKV(t)
-	bucket := keybucket.NewNatsIssuer(private, public, time.Hour)
-
-	for _, size := range []int{0, 5, 16} { // 16 is an id with no key
-		if _, err := private.Put(t.Context(), keybucket.CURRENT_KEY, make([]byte, size)); err != nil {
+// Signing must go on with the old key, and calling Rotate again must work.
+func TestMockRotatePrivateFails(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		m.remember(t)
+		issuer := newIssuer()
+		old, err := issuer.Rotate(t.Context())
+		if err != nil {
 			t.Fatal(err)
 		}
-		if _, _, err := bucket.Key(t.Context()); !errors.Is(err, keybucket.ErrMalformedKey) {
-			t.Errorf("%d bytes: err = %v; want ErrMalformedKey", size, err)
+
+		m.private.EXPECT().Put(gomock.Any(), gomock.Any(), gomock.Any()).Return(uint64(0), errOutage)
+		if id, err := issuer.Rotate(t.Context()); !errors.Is(err, errOutage) || id != uuid.Nil() {
+			t.Fatalf("Rotate = %v, %v; want no id, %v", id, err, errOutage)
 		}
+		wantCurrentKey(t, issuer, old)
+
+		m.remember(t)
+		id, err := issuer.Rotate(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantCurrentKey(t, issuer, id)
+	})
+}
+
+func TestMockRevoke(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		m.remember(t)
+		issuer := newIssuer()
+		for range 3 {
+			if _, err := issuer.Rotate(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if err := issuer.Revoke(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		// Only the new key is left, and it is the one used for signing.
+		id, _, err := issuer.Key(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := m.publicKeys[id.String()]; !ok || len(m.publicKeys) != 1 {
+			t.Fatalf("%d public keys left, current one among them: %t; want only the current one", len(m.publicKeys), ok)
+		}
+	})
+}
+
+// One failed Purge must be reported, but not stop the others.
+func TestMockRevokePurgeFails(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		m.remember(t)
+		issuer := newIssuer()
+		for range 3 {
+			if _, err := issuer.Rotate(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		purged := 0
+		m.public.EXPECT().
+			Purge(gomock.Any(), gomock.Any(), gomock.Any()).
+			DoAndReturn(func(context.Context, string, ...jetstream.KVDeleteOpt) error {
+				purged++
+				if purged == 1 {
+					return errOutage
+				}
+				return nil
+			}).
+			Times(3)
+
+		if err := issuer.Revoke(t.Context()); !errors.Is(err, errOutage) {
+			t.Fatalf("Revoke: err = %v; want %v", err, errOutage)
+		}
+	})
+}
+
+// Without a new key, removing the old ones would lock everybody out.
+func TestMockRevokeRotateFails(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		m.public.EXPECT().Create(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(uint64(0), errOutage)
+		m.public.EXPECT().Purge(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+		if err := newIssuer().Revoke(t.Context()); !errors.Is(err, errOutage) {
+			t.Fatalf("Revoke: err = %v; want %v", err, errOutage)
+		}
+	})
+}
+
+func TestMockRevokeListFails(t *testing.T) {
+	forEachIssuer(t, func(t *testing.T, m *mockBuckets, newIssuer func() keybucket.Issuer) {
+		m.public.EXPECT().Keys(gomock.Any()).Return(nil, errOutage)
+
+		if err := newIssuer().Revoke(t.Context()); !errors.Is(err, errOutage) {
+			t.Fatalf("Revoke: err = %v; want %v", err, errOutage)
+		}
+	})
+}
+
+// ---- NatsIssuer only ----
+
+func TestMockNatsIssuerKeyFails(t *testing.T) {
+	m := newMockBuckets(t)
+	issuer := keybucket.NewNatsIssuer(m.private, m.public, time.Hour)
+
+	m.private.EXPECT().Get(gomock.Any(), keybucket.CURRENT_KEY).Return(nil, errOutage)
+	if _, _, err := issuer.Key(t.Context()); !errors.Is(err, errOutage) {
+		t.Errorf("Key: err = %v; want %v", err, errOutage)
+	}
+
+	m.private.EXPECT().Get(gomock.Any(), keybucket.CURRENT_KEY).Return(m.entry("junk", 1), nil)
+	if _, _, err := issuer.Key(t.Context()); !errors.Is(err, keybucket.ErrMalformedKey) {
+		t.Errorf("Key: err = %v; want ErrMalformedKey", err)
 	}
 }
 
-// A key that exists at startup must be there when the constructor returns.
-func TestNatsCachedIssuerLoadsExistingKey(t *testing.T) {
-	private, public := mockJetstreamKV(t)
-	src := keybucket.NewNatsIssuer(private, public, time.Hour)
-	id := rotate(t, src)
-	wantCurrent(t, newCached(t, private, public, time.Hour), id)
+// ---- NatsCachedIssuer only ----
+
+func TestMockCachedIssuerStartFails(t *testing.T) {
+	m := newMockBuckets(t)
+	m.private.EXPECT().Get(gomock.Any(), keybucket.CURRENT_KEY).Return(nil, errOutage)
+
+	if _, err := keybucket.NewNatsCachedIssuer(t.Context(), m.private, m.public, time.Hour); !errors.Is(err, errOutage) {
+		t.Fatalf("NewNatsCachedIssuer: err = %v; want %v", err, errOutage)
+	}
 }
 
-// Another auth container rotates: this one must switch too.
-func TestNatsCachedIssuerFollowsOthers(t *testing.T) {
-	private, public := mockJetstreamKV(t)
-	src := keybucket.NewNatsIssuer(private, public, time.Hour)
-	a := newCached(t, private, public, time.Hour)
-	b := newCached(t, private, public, time.Hour)
+// The key is read from NATS once, then served from memory.
+func TestMockCachedIssuerReadsOnce(t *testing.T) {
+	m := newMockBuckets(t)
+	id, value := newKeyValue(t)
+	m.private.EXPECT().Get(gomock.Any(), keybucket.CURRENT_KEY).Return(m.entry(value, 1), nil).Times(1)
+	issuer := newCachedIssuer(t, m)
 
 	for range 5 {
-		waitCurrent(t, b, rotate(t, a))
-		waitCurrent(t, a, rotate(t, b))
+		wantCurrentKey(t, issuer, id)
 	}
-
-	// Rotating at the same time must leave both with the same key.
-	var wg sync.WaitGroup
-	for _, issuer := range []keybucket.Issuer{a, b, a, b} {
-		wg.Go(func() {
-			if _, err := issuer.Rotate(t.Context()); err != nil {
-				t.Error(err)
-			}
-		})
-	}
-	wg.Wait()
-	want, _, err := src.Key(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitCurrent(t, a, want)
-	waitCurrent(t, b, want)
 }
 
-func TestNatsCachedIssuerKeepsKeyOnBadEntry(t *testing.T) {
-	private, public := mockJetstreamKV(t)
-	src := keybucket.NewNatsIssuer(private, public, time.Hour)
-	bucket := newCached(t, private, public, time.Hour)
-	id := rotate(t, bucket)
+// Another container rotates: the new key arrives through the watcher. Garbage
+// must not replace it. synctest.Wait returns once the watcher has caught up.
+func TestMockCachedIssuerFollowsWatcher(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := newMockBuckets(t)
+		updates := make(chan jetstream.KeyValueEntry, 10)
+		m.private.EXPECT().
+			Watch(gomock.Any(), keybucket.CURRENT_KEY).
+			Return(mocks.NewMockJetStreamWatcher(m.ctrl, updates), nil)
+		issuer := newCachedIssuer(t, m)
 
-	if _, err := private.Put(t.Context(), keybucket.CURRENT_KEY, []byte("junk")); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond) // let the watcher see it
-	wantCurrent(t, bucket, id)
+		id, value := newKeyValue(t)
+		updates <- m.entry(value, 1)
+		synctest.Wait()
+		wantCurrentKey(t, issuer, id)
 
-	waitCurrent(t, bucket, rotate(t, src)) // still watching
+		updates <- m.entry("junk", 2)
+		synctest.Wait()
+		wantCurrentKey(t, issuer, id)
+	})
 }
 
-func TestNatsCachedIssuerStartFails(t *testing.T) {
-	private, public := mockJetstreamKV(t)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+// The rotation itself worked, so a failed refresh is not an error.
+func TestMockCachedIssuerRefreshFails(t *testing.T) {
+	m := newMockBuckets(t)
+	issuer := newCachedIssuer(t, m)
 
-	if _, err := keybucket.NewNatsCachedIssuer(ctx, private, public, time.Hour); err == nil {
-		t.Fatal("constructor succeeded with a cancelled context")
+	m.private.EXPECT().Get(gomock.Any(), keybucket.CURRENT_KEY).Return(nil, errOutage)
+	if _, err := issuer.Rotate(t.Context()); err != nil {
+		t.Fatalf("Rotate: %v", err)
 	}
 }
 
 // ---- helpers ----
 
-func newCached(t *testing.T, private, public jetstream.KeyValue, ttl time.Duration) *keybucket.NatsCachedIssuer {
+// mockBuckets is a pair of mock buckets that are empty and always work.
+type mockBuckets struct {
+	ctrl            *gomock.Controller
+	private, public *mocks.MockKeyValue
+
+	// Filled in by remember.
+	calls      []string
+	publicKeys map[string][]byte
+	privateKey *mocks.MockKeyValueEntry
+	rev        uint64
+}
+
+func newMockBuckets(t *testing.T) *mockBuckets {
+	ctrl := gomock.NewController(t, gomock.WithOverridableExpectations())
+	return &mockBuckets{
+		ctrl:       ctrl,
+		private:    mocks.NewMockJetStreamKeyValue(ctrl),
+		public:     mocks.NewMockJetStreamKeyValue(ctrl),
+		publicKeys: make(map[string][]byte),
+	}
+}
+
+// remember makes the mocks keep what is written to them, so that it can be read
+// back.
+func (m *mockBuckets) remember(t *testing.T) {
+	any := gomock.Any()
+
+	m.public.EXPECT().Create(any, any, any, any).
+		DoAndReturn(func(_ context.Context, key string, value []byte, opts ...jetstream.KVCreateOpt) (uint64, error) {
+			if len(opts) != 1 {
+				t.Errorf("public key stored with %d options; want 1, its TTL", len(opts))
+			}
+			m.calls = append(m.calls, "public.Create")
+			m.publicKeys[key] = value
+			return 1, nil
+		}).AnyTimes()
+
+	m.public.EXPECT().Keys(any).
+		DoAndReturn(func(context.Context, ...jetstream.WatchOpt) (keys []string, _ error) {
+			for key := range m.publicKeys {
+				keys = append(keys, key)
+			}
+			return keys, nil
+		}).AnyTimes()
+
+	m.public.EXPECT().Purge(any, any, any).
+		DoAndReturn(func(_ context.Context, key string, _ ...jetstream.KVDeleteOpt) error {
+			delete(m.publicKeys, key)
+			return nil
+		}).AnyTimes()
+
+	m.private.EXPECT().Put(any, keybucket.CURRENT_KEY, any).
+		DoAndReturn(func(_ context.Context, _ string, value []byte) (uint64, error) {
+			m.calls = append(m.calls, "private.Put")
+			m.rev++
+			m.privateKey = m.entry(string(value), m.rev)
+			return m.rev, nil
+		}).AnyTimes()
+
+	m.private.EXPECT().Get(any, keybucket.CURRENT_KEY).
+		DoAndReturn(func(context.Context, string) (jetstream.KeyValueEntry, error) {
+			if m.privateKey == nil {
+				return nil, jetstream.ErrKeyNotFound
+			}
+			return m.privateKey, nil
+		}).AnyTimes()
+}
+
+// entry returns an entry of the private bucket.
+func (m *mockBuckets) entry(value string, rev uint64) *mocks.MockKeyValueEntry {
+	return mocks.NewMockJetStreamEntry(m.ctrl, keybucket.CURRENT_KEY, value, rev)
+}
+
+func newCachedIssuer(t *testing.T, m *mockBuckets) *keybucket.NatsCachedIssuer {
 	t.Helper()
-	bucket, err := keybucket.NewNatsCachedIssuer(t.Context(), private, public, ttl)
+	issuer, err := keybucket.NewNatsCachedIssuer(t.Context(), m.private, m.public, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return bucket
+	return issuer
 }
 
-// waitCurrent polls, because another issuer's rotation arrives with a short delay.
-func waitCurrent(t *testing.T, issuer keybucket.Issuer, want uuid.UUID) {
+// newKeyValue returns a new key as stored in the private bucket: id | key.
+func newKeyValue(t *testing.T) (id uuid.UUID, value string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		id, _, err := issuer.Key(t.Context())
-		if err == nil && id == want {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("Key() = %v, %v; want %v", id, err, want)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func rotate(t *testing.T, issuer keybucket.Issuer) uuid.UUID {
-	t.Helper()
-	id, err := issuer.Rotate(t.Context())
+	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	if err != nil {
-		t.Fatalf("Rotate: %v", err)
+		t.Fatal(err)
 	}
-	return id
+	id = uuid.New()
+	return id, string(id[:]) + string(key.Bytes())
 }
 
-func revoke(t *testing.T, issuer keybucket.Issuer) {
-	t.Helper()
-	if err := issuer.Revoke(t.Context()); err != nil {
-		t.Fatalf("Revoke: %v", err)
-	}
-}
-
-func wantNotFound(t *testing.T, err error) {
-	t.Helper()
-	if !errors.Is(err, jetstream.ErrKeyNotFound) {
-		t.Fatalf("err = %v; want ErrKeyNotFound", err)
-	}
-}
-
-func wantCurrent(t *testing.T, issuer keybucket.Issuer, want uuid.UUID) {
+func wantCurrentKey(t *testing.T, issuer keybucket.Issuer, want uuid.UUID) {
 	t.Helper()
 	if id, _, err := issuer.Key(t.Context()); err != nil || id != want {
 		t.Fatalf("Key() = %v, %v; want %v", id, err, want)
 	}
-}
-
-// waitKey polls until the verifier does or doesn't have the key.
-func waitKey(t *testing.T, verifier verifierbucket.Verifier, id uuid.UUID, want bool) *mldsa.PublicKey {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		key, err := verifier.Key(t.Context(), id)
-		if err != nil && !errors.Is(err, jetstream.ErrKeyNotFound) {
-			t.Fatalf("verifier.Key: %v", err)
-		}
-		if (err == nil) == want {
-			return key
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("key %v: trusted = %t; want %t", id, !want, want)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-func wantTrusted(t *testing.T, verifier verifierbucket.Verifier, id uuid.UUID) {
-	t.Helper()
-	waitKey(t, verifier, id, true)
-}
-
-func wantUntrusted(t *testing.T, verifier verifierbucket.Verifier, id uuid.UUID) {
-	t.Helper()
-	waitKey(t, verifier, id, false)
-}
-
-// wantVerifies signs with the issuer's current key and verifies with the
-// verifier's key of the same id.
-func wantVerifies(t *testing.T, issuer keybucket.Issuer, verifier verifierbucket.Verifier) {
-	t.Helper()
-	message := []byte("message")
-
-	id, private, err := issuer.Key(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	signature, err := private.Sign(nil, message, &mldsa.Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	public := waitKey(t, verifier, id, true)
-	if err := mldsa.Verify(public, message, signature, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// ---- mocks ----
-
-func mockJetstreamBucket(t *testing.T, ttl time.Duration) (keybucket.Issuer, verifierbucket.Verifier) {
-	t.Helper()
-	private, public := mockJetstreamKV(t)
-	return keybucket.NewNatsIssuer(private, public, ttl), verifierbucket.NewNatsVerifier(public)
-}
-
-func mockJetstreamKV(t *testing.T) (private, public jetstream.KeyValue) {
-	t.Helper()
-
-	srv, err := server.NewServer(&server.Options{
-		Host:      "127.0.0.1",
-		Port:      -1, // any free port
-		JetStream: true,
-		StoreDir:  t.TempDir(),
-		NoLog:     true,
-		NoSigs:    true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	srv.Start()
-	t.Cleanup(func() {
-		srv.Shutdown()
-		srv.WaitForShutdown()
-	})
-
-	if !srv.ReadyForConnections(5 * time.Second) {
-		t.Fatal("NATS server did not start")
-	}
-
-	nc, err := nats.Connect(srv.ClientURL())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(nc.Close)
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	public, err = js.CreateKeyValue(t.Context(), jetstream.KeyValueConfig{
-		Bucket:         "public",
-		LimitMarkerTTL: time.Minute,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	private, err = js.CreateKeyValue(t.Context(), jetstream.KeyValueConfig{
-		Bucket: "private",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return private, public
 }

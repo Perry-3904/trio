@@ -1,179 +1,107 @@
 package revokebucket_test
 
 import (
-	"context"
 	"errors"
 	"testing"
-	"time"
+	"testing/synctest"
 	"uuid"
 
-	"github.com/nats-io/nats-server/v2/server"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.uber.org/mock/gomock"
 
 	"codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"codeberg.org/sneera-p/trio/bwt/test/mocks"
 )
 
-// revokeFunc stores a revoked token id, as the issuer would.
-type revokeFunc func(id uuid.UUID)
+var errOutage = errors.New("outage")
 
-// mockBucketFunc returns a verifier with empty storage and a way to fill it.
-// Entries expire after ttl.
-type mockBucketFunc func(t *testing.T, ttl time.Duration) (revokebucket.Verifier, revokeFunc)
+// ---- NatsVerifier ----
 
-func TestNatsVerifier(t *testing.T) {
-	testRevokeBucket(t, mockJetstreamBucket)
-}
-
-func TestNatsCachedVerifier(t *testing.T) {
-	testRevokeBucket(t, func(t *testing.T, ttl time.Duration) (revokebucket.Verifier, revokeFunc) {
-		kv := mockJetstreamKV(t)
-		return newCached(t, kv), revokeIn(t, kv, ttl)
-	})
-}
-
-func testRevokeBucket(t *testing.T, mockBucket mockBucketFunc) {
-	t.Run("Unknown Token", func(t *testing.T) {
-		verifier, _ := mockBucket(t, time.Hour)
-		waitRevoked(t, verifier, uuid.New(), false)
-	})
-
-	t.Run("Finds Only Revoked Tokens", func(t *testing.T) {
-		verifier, revoke := mockBucket(t, time.Hour)
-
-		var ids []uuid.UUID
-		for range 5 {
-			id := uuid.New()
-			revoke(id)
-			ids = append(ids, id)
-		}
-		for _, id := range ids {
-			waitRevoked(t, verifier, id, true)
-		}
-		waitRevoked(t, verifier, uuid.New(), false)
-	})
-
-	t.Run("Entry Expires", func(t *testing.T) {
-		verifier, revoke := mockBucket(t, time.Second) // the shortest NATS allows
-		id := uuid.New()
-		revoke(id)
-		waitRevoked(t, verifier, id, true)
-		waitRevoked(t, verifier, id, false)
-	})
-}
-
-// An outage must not look like "not revoked".
-func TestNatsVerifierReportsFailure(t *testing.T) {
-	verifier, _ := mockJetstreamBucket(t, time.Hour)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-
-	if _, err := verifier.IsRevoked(ctx, uuid.New()); !errors.Is(err, context.Canceled) {
-		t.Fatalf("IsRevoked: err = %v; want context.Canceled", err)
-	}
-}
-
-// Tokens revoked before startup must be known when the constructor returns.
-func TestNatsCachedVerifierLoadsExisting(t *testing.T) {
-	kv := mockJetstreamKV(t)
+func TestMockNatsVerifier(t *testing.T) {
+	ctrl := gomock.NewController(t, gomock.WithOverridableExpectations())
+	kv := mocks.NewMockJetStreamKeyValue(ctrl)
+	verifier := revokebucket.NewNatsVerifier(kv)
 	id := uuid.New()
-	revokeIn(t, kv, time.Hour)(id)
 
-	if revoked, err := newCached(t, kv).IsRevoked(t.Context(), id); err != nil || !revoked {
-		t.Fatalf("IsRevoked = %t, %v; want true", revoked, err)
+	// Nothing overridden: the bucket is empty.
+	wantRevoked(t, verifier, id, false)
+
+	kv.EXPECT().Get(gomock.Any(), id.String()).Return(mocks.NewMockJetStreamEntry(ctrl, id.String(), "revoked", 1), nil)
+	wantRevoked(t, verifier, id, true)
+
+	// An outage must not look like "not revoked".
+	kv.EXPECT().Get(gomock.Any(), id.String()).Return(nil, errOutage)
+	if _, err := verifier.IsRevoked(t.Context(), id); !errors.Is(err, errOutage) {
+		t.Fatalf("IsRevoked: err = %v; want %v", err, errOutage)
 	}
 }
 
-// ---- helpers ----
+// ---- NatsCachedVerifier ----
 
-func newCached(t *testing.T, kv jetstream.KeyValue) *revokebucket.NatsCachedVerifier {
-	t.Helper()
+func TestMockCachedVerifierEmpty(t *testing.T) {
+	ctrl := gomock.NewController(t, gomock.WithOverridableExpectations())
+	kv := mocks.NewMockJetStreamKeyValue(ctrl)
+
 	verifier, err := revokebucket.NewNatsCachedVerifier(t.Context(), kv)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return verifier
+	wantRevoked(t, verifier, uuid.New(), false)
 }
 
-// revokeIn returns a revokeFunc that writes to kv.
-func revokeIn(t *testing.T, kv jetstream.KeyValue, ttl time.Duration) revokeFunc {
-	return func(id uuid.UUID) {
-		t.Helper()
-		if _, err := kv.Create(t.Context(), id.String(), []byte("revoked"), jetstream.KeyTTL(ttl)); err != nil {
+// Starting with an empty cache would accept every revoked token.
+func TestMockCachedVerifierStartFails(t *testing.T) {
+	ctrl := gomock.NewController(t, gomock.WithOverridableExpectations())
+	kv := mocks.NewMockJetStreamKeyValue(ctrl)
+	kv.EXPECT().WatchAll(gomock.Any()).Return(nil, errOutage)
+
+	if _, err := revokebucket.NewNatsCachedVerifier(t.Context(), kv); !errors.Is(err, errOutage) {
+		t.Fatalf("NewNatsCachedVerifier: err = %v; want %v", err, errOutage)
+	}
+}
+
+// synctest.Wait returns once the watcher has handled everything sent to it.
+func TestMockCachedVerifierFollowsWatcher(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctrl := gomock.NewController(t, gomock.WithOverridableExpectations())
+		kv := mocks.NewMockJetStreamKeyValue(ctrl)
+		first, second := uuid.New(), uuid.New()
+
+		updates := make(chan jetstream.KeyValueEntry, 10)
+		updates <- mocks.NewMockJetStreamEntry(ctrl, first.String(), "revoked", 1)
+		updates <- nil // everything loaded
+		kv.EXPECT().WatchAll(gomock.Any()).Return(mocks.NewMockJetStreamWatcher(ctrl, updates), nil)
+
+		// Answers come from memory, not from a request per token.
+		kv.EXPECT().Get(gomock.Any(), gomock.Any()).Times(0)
+
+		verifier, err := revokebucket.NewNatsCachedVerifier(t.Context(), kv)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
+		wantRevoked(t, verifier, first, true)
+		wantRevoked(t, verifier, second, false)
+
+		// Only the id counts, so an empty value is still a revocation.
+		updates <- mocks.NewMockJetStreamEntry(ctrl, second.String(), "", 2)
+		synctest.Wait()
+		wantRevoked(t, verifier, second, true)
+
+		// The first entry expires.
+		expired := mocks.NewMockJetStreamEntry(ctrl, first.String(), "", 3)
+		expired.EXPECT().Operation().Return(jetstream.KeyValuePurge).AnyTimes()
+		updates <- expired
+		synctest.Wait()
+		wantRevoked(t, verifier, first, false)
+		wantRevoked(t, verifier, second, true)
+	})
 }
 
-// waitRevoked polls, so the same tests can cover a cached verifier.
-func waitRevoked(t *testing.T, verifier revokebucket.Verifier, id uuid.UUID, want bool) {
+// ---- helpers ----
+
+func wantRevoked(t *testing.T, verifier revokebucket.Verifier, id uuid.UUID, want bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		got, err := verifier.IsRevoked(t.Context(), id)
-		if err != nil {
-			t.Fatalf("IsRevoked: %v", err)
-		}
-		if got == want {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("IsRevoked(%v) = %t; want %t", id, got, want)
-		}
-		time.Sleep(20 * time.Millisecond)
+	if got, err := verifier.IsRevoked(t.Context(), id); err != nil || got != want {
+		t.Fatalf("IsRevoked(%v) = %t, %v; want %t", id, got, err, want)
 	}
-}
-
-// ---- mocks ----
-
-func mockJetstreamBucket(t *testing.T, ttl time.Duration) (revokebucket.Verifier, revokeFunc) {
-	t.Helper()
-	kv := mockJetstreamKV(t)
-	return revokebucket.NewNatsVerifier(kv), revokeIn(t, kv, ttl)
-}
-
-func mockJetstreamKV(t *testing.T) jetstream.KeyValue {
-	t.Helper()
-
-	srv, err := server.NewServer(&server.Options{
-		Host:      "127.0.0.1",
-		Port:      -1, // any free port
-		JetStream: true,
-		StoreDir:  t.TempDir(),
-		NoLog:     true,
-		NoSigs:    true,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	srv.Start()
-	t.Cleanup(func() {
-		srv.Shutdown()
-		srv.WaitForShutdown()
-	})
-
-	if !srv.ReadyForConnections(5 * time.Second) {
-		t.Fatal("NATS server did not start")
-	}
-
-	nc, err := nats.Connect(srv.ClientURL())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(nc.Close)
-
-	js, err := jetstream.New(nc)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	kv, err := js.CreateKeyValue(t.Context(), jetstream.KeyValueConfig{
-		Bucket:         "revoked",
-		LimitMarkerTTL: time.Minute,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return kv
 }
