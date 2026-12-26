@@ -66,6 +66,7 @@
                   gopls version
                   golangci-lint version
                   flatc --version
+                  go generate ./...
                '';
 
                # Fortify requires optimisation, which breaks delve's cgo debug builds.
