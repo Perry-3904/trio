@@ -19,7 +19,7 @@ func IssueToken(ctx context.Context, body *schema.BodyT, keys keybucket.Issuer, 
 		return nil, err
 	}
 
-	payload:= tokenize(body, keyId, builder)
+	payload := tokenize(body, keyId, builder)
 
 	signed, err := sign(payload, key)
 	if err != nil {

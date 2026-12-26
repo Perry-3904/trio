@@ -9,9 +9,9 @@ import (
 	"time"
 	"uuid"
 
-	"codeberg.org/sneera-p/trio/bwt/schema"
 	"codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
 	"codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"codeberg.org/sneera-p/trio/bwt/schema"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -22,59 +22,59 @@ var ErrMalformedToken = errors.New("BWT: malformed token")
 // VerifyToken returns true and the destructured token only if the token is valid.
 // An error means the token was malformed or couldn't be checked. Reject it too.
 func VerifyToken(ctx context.Context, token []byte, keys keybucket.Verifier, revoked revokebucket.Verifier) (bool, *schema.Token, error) {
-   if len(token) > maxTokenSize {
-      return false, nil, ErrMalformedToken
-   }
+	if len(token) > maxTokenSize {
+		return false, nil, ErrMalformedToken
+	}
 
-   signed, err := decode(token)
-   if err != nil {
-      return false, nil, err
-   }
+	signed, err := decode(token)
+	if err != nil {
+		return false, nil, err
+	}
 
-   payload, sign, err := design(signed)
-   if err != nil {
-      return false, nil, err
-   }
+	payload, sign, err := design(signed)
+	if err != nil {
+		return false, nil, err
+	}
 
-   // Only the key id may be read before the signature is verified.
-   keyId, err := readKeyId(payload)
-   if err != nil {
-      return false, nil, err
-   }
+	// Only the key id may be read before the signature is verified.
+	keyId, err := readKeyId(payload)
+	if err != nil {
+		return false, nil, err
+	}
 
-   key, err := keys.Key(ctx, keyId)
-   if errors.Is(err, jetstream.ErrKeyNotFound) {
-      slog.Info("BWT: token key not found")
-      return false, nil, nil
-   }
-   if err != nil {
-      return false, nil, err
-   }
+	key, err := keys.Key(ctx, keyId)
+	if errors.Is(err, jetstream.ErrKeyNotFound) {
+		slog.Info("BWT: token key not found")
+		return false, nil, nil
+	}
+	if err != nil {
+		return false, nil, err
+	}
 
-   if !verifySignature(payload, sign, key) {
-      slog.Info("BWT: token signature invalid")
-      return false, nil, nil
-   }
+	if !verifySignature(payload, sign, key) {
+		slog.Info("BWT: token signature invalid")
+		return false, nil, nil
+	}
 
-   // From here on, the payload is known to come from the issuer.
-   fbt := detokenize(payload)
+	// From here on, the payload is known to come from the issuer.
+	fbt := detokenize(payload)
 
-   meta := fbt.Meta(nil)
-   if !verifyMeta(meta) {
-      slog.Info("BWT: token expired")
-      return false, nil, nil
-   }
+	meta := fbt.Meta(nil)
+	if !verifyMeta(meta) {
+		slog.Info("BWT: token expired")
+		return false, nil, nil
+	}
 
-   isRevoked, err := revoked.IsRevoked(ctx, uuid.UUID(meta.IdBytes()))
-   if err != nil {
-      return false, nil, err
-   }
-   if isRevoked {
-      slog.Info("BWT: token revoked")
-      return false, nil, nil
-   }
+	isRevoked, err := revoked.IsRevoked(ctx, uuid.UUID(meta.IdBytes()))
+	if err != nil {
+		return false, nil, err
+	}
+	if isRevoked {
+		slog.Info("BWT: token revoked")
+		return false, nil, nil
+	}
 
-   return true, fbt, nil
+	return true, fbt, nil
 }
 
 func decode(token []byte) ([]byte, error) {

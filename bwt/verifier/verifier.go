@@ -6,20 +6,20 @@
 package verifier
 
 import (
-   "context"
+	"context"
 
-   "github.com/nats-io/nats.go/jetstream"
+	"github.com/nats-io/nats.go/jetstream"
 
-   "codeberg.org/sneera-p/trio/bwt/internal/verifier"
-   "codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
-   "codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
-   "codeberg.org/sneera-p/trio/bwt/schema"
+	"codeberg.org/sneera-p/trio/bwt/internal/verifier"
+	"codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
+	"codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"codeberg.org/sneera-p/trio/bwt/schema"
 )
 
 // Verifier is safe for concurrent use.
 type Verifier struct {
-   keys    keybucket.Verifier
-   revoked revokebucket.Verifier
+	keys    keybucket.Verifier
+	revoked revokebucket.Verifier
 }
 
 // New returns once all public keys and revoked tokens are loaded. It returns
@@ -32,27 +32,27 @@ type Verifier struct {
 // Connect with nats.MaxReconnects(-1), or the same happens after an outage of
 // about two minutes.
 func New(ctx context.Context, js jetstream.JetStream) (*Verifier, error) {
-   public, err := js.KeyValue(ctx, schema.PUBLIC_KEYS_BUCKET)
-   if err != nil {
-      return nil, err
-   }
+	public, err := js.KeyValue(ctx, schema.PUBLIC_KEYS_BUCKET)
+	if err != nil {
+		return nil, err
+	}
 
-   revoked, err := js.KeyValue(ctx, schema.REVOKED_BUCKET)
-   if err != nil {
-      return nil, err
-   }
+	revoked, err := js.KeyValue(ctx, schema.REVOKED_BUCKET)
+	if err != nil {
+		return nil, err
+	}
 
-   keys, err := keybucket.NewNatsCachedVerifier(ctx, public)
-   if err != nil {
-      return nil, err
-   }
+	keys, err := keybucket.NewNatsCachedVerifier(ctx, public)
+	if err != nil {
+		return nil, err
+	}
 
-   revokedTokens, err := revokebucket.NewNatsCachedVerifier(ctx, revoked)
-   if err != nil {
-      return nil, err
-   }
+	revokedTokens, err := revokebucket.NewNatsCachedVerifier(ctx, revoked)
+	if err != nil {
+		return nil, err
+	}
 
-   return &Verifier{keys: keys, revoked: revokedTokens}, nil
+	return &Verifier{keys: keys, revoked: revokedTokens}, nil
 }
 
 // VerifyToken returns true and the body only if the token is valid. An error
@@ -63,5 +63,5 @@ func New(ctx context.Context, js jetstream.JetStream) (*Verifier, error) {
 //
 // It doesn't look at the body: check the issuer and audience yourself.
 func (v *Verifier) VerifyToken(ctx context.Context, token []byte) (bool, *schema.Token, error) {
-   return verifier.VerifyToken(ctx, token, v.keys, v.revoked)
+	return verifier.VerifyToken(ctx, token, v.keys, v.revoked)
 }
