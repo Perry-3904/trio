@@ -12,10 +12,6 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-const WATCHER_RETRY_DELAY = time.Second
-
-var ErrWatcherClosed = errors.New("keybucket: watcher closed")
-
 // NatsCachedIssuer keeps a copy of the current private key in memory.
 type NatsCachedIssuer struct {
 	mutex sync.RWMutex

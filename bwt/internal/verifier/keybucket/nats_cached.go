@@ -3,7 +3,6 @@ package keybucket
 import (
 	"context"
 	"crypto/mldsa"
-	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -11,10 +10,6 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 )
-
-const WATCHER_RETRY_DELAY = time.Second
-
-var ErrWatcherClosed = errors.New("keybucket: watcher closed")
 
 // NatsCachedVerifier keeps a copy of the public bucket in memory.
 // Only the watcher goroutine changes it.

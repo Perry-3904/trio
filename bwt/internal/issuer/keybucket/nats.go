@@ -11,10 +11,6 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 )
 
-const CURRENT_KEY = "current"
-
-var ErrMalformedKey = errors.New("keybucket: malformed key entry")
-
 /**
  * Public bucket:  one entry per key, named by its id. Each expires on its own.
  * Private bucket: a single entry, CURRENT_KEY, replaced on every rotation. Value: id (16 bytes) | key
