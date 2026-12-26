@@ -21,14 +21,14 @@ type NatsCachedVerifier struct {
 // as the service. Don't pass a request's context or one with a timeout.
 func NewNatsCachedVerifier(ctx context.Context, public jetstream.KeyValue) (*NatsCachedVerifier, error) {
 	cache, err := natscache.NewBucket(ctx, public, parseKeyFromNats)
-   if err != nil {
-      return nil, err
-   }
+	if err != nil {
+		return nil, err
+	}
 
-   return &NatsCachedVerifier{
-      src: NewNatsVerifier(public),
-      cache: cache,
-   }, nil
+	return &NatsCachedVerifier{
+		src:   NewNatsVerifier(public),
+		cache: cache,
+	}, nil
 }
 
 // Key returns jetstream.ErrKeyNotFound if the key is unknown, expired or revoked.

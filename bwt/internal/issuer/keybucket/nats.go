@@ -48,11 +48,11 @@ func (b *NatsIssuer) Rotate(ctx context.Context) (uuid.UUID, error) {
 	if err != nil {
 		return uuid.Nil(), err
 	}
-   
+
 	key := signingKey{
-      id: uuid.New(),
-      val: val,
-   }
+		id:  uuid.New(),
+		val: val,
+	}
 
 	// Public first: verifiers must know a key before anything is signed with it.
 	if _, err := b.public.Create(ctx, key.id.String(), key.val.PublicKey().Bytes(), jetstream.KeyTTL(b.ttl)); err != nil {

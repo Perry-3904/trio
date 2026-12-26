@@ -24,11 +24,11 @@ func NewNatsCachedIssuer(ctx context.Context, private, public jetstream.KeyValue
 	if err != nil {
 		return nil, err
 	}
-   
+
 	return &NatsCachedIssuer{
-      src: NewNatsIssuer(private, public, ttl),
-      cache: cache,
-   }, nil
+		src:   NewNatsIssuer(private, public, ttl),
+		cache: cache,
+	}, nil
 }
 
 // Key returns the current key, or jetstream.ErrKeyNotFound if none is set.
