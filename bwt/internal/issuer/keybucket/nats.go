@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/mldsa"
 	"errors"
-	"slices"
 	"time"
 	"uuid"
 
@@ -34,35 +33,38 @@ func (b *NatsIssuer) Key(ctx context.Context) (uuid.UUID, *mldsa.PrivateKey, err
 		return uuid.Nil(), nil, err
 	}
 
-	id, key, err := parseKey(entry.Value())
+	key, err := newSigningKey(entry.Value())
 	if err != nil {
 		return uuid.Nil(), nil, err
 	}
 
-	return id, key, nil
+	return key.id, key.val, nil
 }
 
 // Rotate generates a key pair and makes it current.
 // If it fails, call it again.
 func (b *NatsIssuer) Rotate(ctx context.Context) (uuid.UUID, error) {
-	key, err := mldsa.GenerateKey(mldsa.MLDSA44())
+	val, err := mldsa.GenerateKey(mldsa.MLDSA44())
 	if err != nil {
 		return uuid.Nil(), err
 	}
-
-	id := uuid.New()
+   
+	key := signingKey{
+      id: uuid.New(),
+      val: val,
+   }
 
 	// Public first: verifiers must know a key before anything is signed with it.
-	if _, err := b.public.Create(ctx, id.String(), key.PublicKey().Bytes(), jetstream.KeyTTL(b.ttl)); err != nil {
+	if _, err := b.public.Create(ctx, key.id.String(), key.val.PublicKey().Bytes(), jetstream.KeyTTL(b.ttl)); err != nil {
 		return uuid.Nil(), err
 	}
 
 	// Private Second
-	if _, err := b.private.Put(ctx, CURRENT_KEY, slices.Concat(id[:], key.Bytes())); err != nil {
+	if _, err := b.private.Put(ctx, CURRENT_KEY, key.bytes()); err != nil {
 		return uuid.Nil(), err
 	}
 
-	return id, nil
+	return key.id, nil
 }
 
 // Revoke calls Rotate & removes the other public keys in use.
@@ -85,18 +87,4 @@ func (b *NatsIssuer) Revoke(ctx context.Context) error {
 		err = errors.Join(err, b.public.Purge(ctx, key))
 	}
 	return err
-}
-
-// parseKey splits a private bucket entry: id (16 bytes) | key
-func parseKey(value []byte) (id uuid.UUID, key *mldsa.PrivateKey, err error) {
-	if len(value) <= len(id) {
-		return uuid.Nil(), nil, ErrMalformedKey
-	}
-
-	n := copy(id[:], value)
-	key, err = mldsa.NewPrivateKey(mldsa.MLDSA44(), value[n:])
-	if err != nil {
-		return uuid.Nil(), nil, errors.Join(ErrMalformedKey, err)
-	}
-	return id, key, nil
 }

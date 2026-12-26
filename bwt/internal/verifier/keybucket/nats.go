@@ -25,5 +25,10 @@ func (b *NatsVerifier) Key(ctx context.Context, id uuid.UUID) (*mldsa.PublicKey,
 	if err != nil {
 		return nil, err
 	}
-	return mldsa.NewPublicKey(mldsa.MLDSA44(), entry.Value())
+	return parseKeyFromNats(entry.Value())
+}
+
+// helper that parsers the key seed into a mldsa.PublicKey
+func parseKeyFromNats(buf []byte) (*mldsa.PublicKey, error) {
+	return mldsa.NewPublicKey(mldsa.MLDSA44(), buf)
 }
