@@ -205,18 +205,18 @@ func (s *service) issue(t testing.TB, subject string) []byte {
 	return token
 }
 
-func (s *service) verify(t testing.TB, token []byte) (bool, *schema.Body, error) {
+func (s *service) verify(t testing.TB, token []byte) (bool, *schema.Token, error) {
 	t.Helper()
 	return verifier.VerifyToken(t.Context(), token, keybucket.NewNatsVerifier(s.public), revokebucket.NewNatsVerifier(s.revoked))
 }
 
 func (s *service) wantValid(t testing.TB, token []byte, subject string) {
 	t.Helper()
-	ok, body, err := s.verify(t, token)
+	ok, fbt, err := s.verify(t, token)
 	if !ok || err != nil {
 		t.Fatalf("VerifyToken = %t, %v; want true, nil", ok, err)
 	}
-	if got := string(body.Subject()); got != subject {
+	if got := string(fbt.Body(nil).Subject()); got != subject {
 		t.Fatalf("subject = %q; want %q", got, subject)
 	}
 }

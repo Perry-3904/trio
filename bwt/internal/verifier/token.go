@@ -19,9 +19,9 @@ const maxTokenSize = 8 << 10
 
 var ErrMalformedToken = errors.New("BWT: malformed token")
 
-// VerifyToken returns true and the body only if the token is valid.
+// VerifyToken returns true and the destructured token only if the token is valid.
 // An error means the token was malformed or couldn't be checked. Reject it too.
-func VerifyToken(ctx context.Context, token []byte, keys keybucket.Verifier, revoked revokebucket.Verifier) (bool, *schema.Body, error) {
+func VerifyToken(ctx context.Context, token []byte, keys keybucket.Verifier, revoked revokebucket.Verifier) (bool, *schema.Token, error) {
    if len(token) > maxTokenSize {
       return false, nil, ErrMalformedToken
    }
@@ -74,7 +74,7 @@ func VerifyToken(ctx context.Context, token []byte, keys keybucket.Verifier, rev
       return false, nil, nil
    }
 
-   return true, fbt.Body(nil), nil
+   return true, fbt, nil
 }
 
 func decode(token []byte) ([]byte, error) {
