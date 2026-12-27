@@ -14,7 +14,7 @@
 
          # Placeholder: run `nix flake check` once and paste in the hash that
          # Nix reports. Repeat whenever the dependencies in go.mod change.
-         vendorHash = lib.fakeHash;
+         vendorHash = "sha256-1lmmhnPLJjP+s+2EEOPDiOLgu3y4oHKYYNjAWc5/1AQ=";
 
          systems = [
             "x86_64-linux"
@@ -41,6 +41,18 @@
                   pname = "${name}-${suffix}";
                   inherit version src vendorHash tags;
                   env.CGO_ENABLED = 0;
+
+                  # The generated code isn't in git, so create it before compiling.
+                  nativeBuildInputs = with pkgs; [
+                     mockgen
+                     flatbuffers
+                  ];
+                  preBuild = ''
+                     go generate ./...
+                  '';
+
+                  # Not needed while downloading the dependencies.
+                  overrideModAttrs = _: { preBuild = ""; };
                };
             in {
                unit = check "unit" [ ];
