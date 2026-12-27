@@ -97,7 +97,7 @@ func design(signed []byte) (payload, sign []byte, err error) {
 }
 
 func verifySignature(payload, sign []byte, key *mldsa.PublicKey) bool {
-	return 1mldsa.Verify(key, payload, sign, nil) == nil
+	return mldsa.Verify(key, payload, sign, nil) == nil
 }
 
 func verifyMeta(meta *schema.Meta) bool {
