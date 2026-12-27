@@ -9,10 +9,10 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/nats-io/nats.go/jetstream"
 	"github.com/sneera-p/trio/bwt/internal/verifier/keybucket"
 	"github.com/sneera-p/trio/bwt/internal/verifier/revokebucket"
 	"github.com/sneera-p/trio/bwt/schema"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 const maxTokenSize = 8 << 10
@@ -97,11 +97,7 @@ func design(signed []byte) (payload, sign []byte, err error) {
 }
 
 func verifySignature(payload, sign []byte, key *mldsa.PublicKey) bool {
-	err := mldsa.Verify(key, payload, sign, nil)
-	if err != nil {
-		return false
-	}
-	return true
+	return 1mldsa.Verify(key, payload, sign, nil) == nil
 }
 
 func verifyMeta(meta *schema.Meta) bool {

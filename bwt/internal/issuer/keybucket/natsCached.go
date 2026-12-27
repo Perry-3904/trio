@@ -6,8 +6,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/sneera-p/trio/bwt/internal/natscache"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/sneera-p/trio/bwt/internal/natscache"
 )
 
 // NatsCachedIssuer keeps a copy of the current private key in memory.
@@ -47,7 +47,7 @@ func (b *NatsCachedIssuer) Rotate(ctx context.Context) (uuid.UUID, error) {
 	if err != nil {
 		return uuid.Nil(), err
 	}
-	b.cache.Refresh(ctx) // if this fails, the watcher will deliver it
+	_ = b.cache.Refresh(ctx) // if this fails, the watcher will deliver it
 	return id, nil
 }
 
@@ -55,6 +55,6 @@ func (b *NatsCachedIssuer) Rotate(ctx context.Context) (uuid.UUID, error) {
 // If it fails, call it again.
 func (b *NatsCachedIssuer) Revoke(ctx context.Context) error {
 	err := b.src.Revoke(ctx)
-	b.cache.Refresh(ctx) // even on failure: the key may already have been replaced
+	_ = b.cache.Refresh(ctx) // even on failure: the key may already have been replaced
 	return err
 }

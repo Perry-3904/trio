@@ -85,7 +85,7 @@ func (c *Bucket[V]) watch(ctx context.Context, onSync func()) error {
 	if err != nil {
 		return err
 	}
-	defer w.Stop()
+	defer func() { _ = w.Stop() }()
 
 	// A new map, because entries may have been removed while nobody was watching.
 	data := make(map[uuid.UUID]V)

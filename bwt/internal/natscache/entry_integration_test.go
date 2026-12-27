@@ -103,7 +103,7 @@ func TestNatsEntryNeverGoesBack(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			for ctx.Err() == nil {
-				entry.Refresh(ctx)
+				_ = entry.Refresh(ctx)
 			}
 		})
 	}

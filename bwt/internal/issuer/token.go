@@ -8,9 +8,9 @@ import (
 	"time"
 	"uuid"
 
+	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/sneera-p/trio/bwt/internal/issuer/keybucket"
 	"github.com/sneera-p/trio/bwt/schema"
-	flatbuffers "github.com/google/flatbuffers/go"
 )
 
 func IssueToken(ctx context.Context, body *schema.BodyT, keys keybucket.Issuer, builder *flatbuffers.Builder) ([]byte, error) {

@@ -5,8 +5,8 @@ import (
 	"crypto/mldsa"
 	"uuid"
 
-	"github.com/sneera-p/trio/bwt/internal/natscache"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/sneera-p/trio/bwt/internal/natscache"
 )
 
 // NatsCachedVerifier keeps a copy of the public bucket in memory.

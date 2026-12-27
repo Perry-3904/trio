@@ -68,6 +68,7 @@
                   gopls
                   delve
                   golangci-lint
+                  govulncheck
                   mockgen
                   flatbuffers # flatc, the schema compiler
                ];

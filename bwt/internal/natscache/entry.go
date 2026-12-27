@@ -83,7 +83,7 @@ func (c *Entry[V]) watch(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer w.Stop()
+	defer func() { _ = w.Stop() }()
 
 	for {
 		select {

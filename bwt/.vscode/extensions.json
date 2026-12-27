@@ -1,8 +1,13 @@
 {
    "recommendations": [
+      // languages
       "jnoortheen.nix-ide",
       "golang.go",
       "gaborv.flatbuffers",
-      "editorconfig.editorconfig"
+      "redhat.vscode-yaml",
+
+      // editor
+      "editorconfig.editorconfig",
+      "shd101wyy.markdown-preview-enhanced",
    ]
 }

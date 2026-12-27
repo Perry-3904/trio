@@ -1,0 +1,38 @@
+name: Lint bwt
+description: Check formatting and run golangci-lint. Changes nothing.
+
+runs:
+   using: composite
+   steps:
+      - uses: cachix/install-nix-action@v32.1.1
+
+      # The generated code isn't in git, and nothing compiles without it.
+      - name: Generate code
+        shell: bash
+        working-directory: bwt
+        run: nix develop -c go generate ./...
+
+      # Like gofmt, but an indent may be a tab or 3 spaces.
+      - name: Format
+        shell: nix develop -c bash -euo pipefail {0}
+        working-directory: bwt
+        run: |
+           tabs() { sed -E ':a; s/^(\t*) {3}/\1\t/; ta'; }
+
+           failed=0
+           while IFS= read -r file; do
+             formatted=$(gofmt "$file" | tabs)
+             if ! diff -u --label "$file" --label "$file (gofmt)" <(tabs < "$file") <(echo "$formatted"); then
+               failed=1
+             fi
+           done < <(git ls-files '*.go')
+
+           if [ "$failed" = 1 ]; then
+             echo "::error::Not formatted. Run: gofmt -w ."
+             exit 1
+           fi
+
+      - name: golangci-lint
+        shell: bash
+        working-directory: bwt
+        run: nix develop -c golangci-lint run --build-tags integration

@@ -4,8 +4,8 @@ import (
 	"context"
 	"uuid"
 
-	"github.com/sneera-p/trio/bwt/internal/natscache"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/sneera-p/trio/bwt/internal/natscache"
 )
 
 // NatsCachedVerifier keeps a local copy of the kv bucket in memory
