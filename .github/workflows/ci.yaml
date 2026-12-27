@@ -1,0 +1,65 @@
+name: CI
+
+on:
+   pull_request:
+   push:
+      branches: [main]
+
+permissions:
+   contents: read
+
+# A new commit on a PR cancels the run of the previous one.
+concurrency:
+   group: ci-${{ github.event.pull_request.number || github.sha }}
+   cancel-in-progress: true
+
+jobs:
+   # Finds out which components a PR touches. A push to main tests all of them.
+   changes:
+      runs-on: ubuntu-latest
+      timeout-minutes: 5
+      outputs:
+         bwt: ${{ steps.diff.outputs.bwt }}
+      steps:
+         - uses: actions/checkout@v7
+           with:
+              fetch-depth: 0
+         - id: diff
+           env:
+              BASE: ${{ github.event.pull_request.base.sha }}
+           run: |
+              for dir in bwt; do
+                if [ -n "$BASE" ] && git diff --quiet "$BASE...HEAD" -- "$dir" .github; then
+                  echo "$dir=false" >> "$GITHUB_OUTPUT"
+                else
+                  echo "$dir=true" >> "$GITHUB_OUTPUT"
+                fi
+              done
+
+   bwt-lint:
+      needs: changes
+      if: needs.changes.outputs.bwt == 'true'
+      runs-on: ubuntu-latest
+      timeout-minutes: 15
+      steps:
+         - uses: actions/checkout@v7
+         - uses: ./bwt/.ci/lint
+
+   bwt-test:
+      needs: changes
+      if: needs.changes.outputs.bwt == 'true'
+      runs-on: ubuntu-latest
+      timeout-minutes: 20
+      steps:
+         - uses: actions/checkout@v7
+         - uses: ./bwt/.ci/test
+
+   # The only check to mark as required. A skipped job is fine, a failed one isn't.
+   ci-passed:
+      needs: [changes, bwt-lint, bwt-test]
+      if: always()
+      runs-on: ubuntu-latest
+      timeout-minutes: 5
+      steps:
+         - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+           run: exit 1

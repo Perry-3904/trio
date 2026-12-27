@@ -1,0 +1,27 @@
+namespace schema;
+
+table Header {
+   version: ushort;
+   key_id: [ubyte];
+}
+
+table Meta {
+   id: [ubyte];
+   issued_at: ulong;
+   expire_at: ulong;
+   not_before: ulong;
+}
+
+table Body {
+   issuer: string;
+   audience: string;
+   subject: string;
+}
+
+table Token {
+   header: Header;
+   meta: Meta;
+   body: Body;
+}
+
+root_type Token;

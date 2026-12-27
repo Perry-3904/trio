@@ -1,0 +1,20 @@
+name: Test bwt
+description: Run the unit and integration tests
+
+runs:
+   using: composite
+   steps:
+      - uses: cachix/install-nix-action@v32.1.1
+
+      # The generated code isn't in git, and nothing compiles without it.
+      - name: Generate code
+        shell: bash
+        working-directory: bwt
+        run: nix develop -c go generate ./...
+
+      # Includes the unit tests. The integration tests start their own NATS server.
+      # -short skips the slow NATS restarts.
+      - name: Test
+        shell: bash
+        working-directory: bwt
+        run: nix develop -c go test -race -tags integration -short ./...
