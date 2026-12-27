@@ -10,8 +10,8 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/test/natstest"
+	"github.com/sneera-p/trio/bwt/internal/verifier/keybucket"
+	"github.com/sneera-p/trio/bwt/test/natstest"
 )
 
 // newKey, wantKey and wantNoKey are in keyBucket_test.go.

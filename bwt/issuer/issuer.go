@@ -15,13 +15,13 @@ import (
 	flatbuffers "github.com/google/flatbuffers/go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer"
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer/revokebucket"
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier"
-	verifierkeys "codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
-	verifierrevoked "codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
-	"codeberg.org/sneera-p/trio/bwt/schema"
+	"github.com/sneera-p/trio/bwt/internal/issuer"
+	"github.com/sneera-p/trio/bwt/internal/issuer/keybucket"
+	"github.com/sneera-p/trio/bwt/internal/issuer/revokebucket"
+	"github.com/sneera-p/trio/bwt/internal/verifier"
+	verifierkeys "github.com/sneera-p/trio/bwt/internal/verifier/keybucket"
+	verifierrevoked "github.com/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"github.com/sneera-p/trio/bwt/schema"
 )
 
 // Issuer is safe for concurrent use.

@@ -11,8 +11,8 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/natscache"
-	"codeberg.org/sneera-p/trio/bwt/test/natstest"
+	"github.com/sneera-p/trio/bwt/internal/natscache"
+	"github.com/sneera-p/trio/bwt/test/natstest"
 )
 
 // parseNumber and wantNumber are in entry_test.go.

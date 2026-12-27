@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/schema"
+	"github.com/sneera-p/trio/bwt/internal/issuer/keybucket"
+	"github.com/sneera-p/trio/bwt/schema"
 	flatbuffers "github.com/google/flatbuffers/go"
 )
 

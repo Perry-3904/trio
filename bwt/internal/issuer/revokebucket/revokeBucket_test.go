@@ -10,8 +10,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/mock/gomock"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer/revokebucket"
-	"codeberg.org/sneera-p/trio/bwt/test/mocks"
+	"github.com/sneera-p/trio/bwt/internal/issuer/revokebucket"
+	"github.com/sneera-p/trio/bwt/test/mocks"
 )
 
 func TestMockRevoke(t *testing.T) {

@@ -12,10 +12,10 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"codeberg.org/sneera-p/trio/bwt/issuer"
-	"codeberg.org/sneera-p/trio/bwt/schema"
-	"codeberg.org/sneera-p/trio/bwt/test/natstest"
-	"codeberg.org/sneera-p/trio/bwt/verifier"
+	"github.com/sneera-p/trio/bwt/issuer"
+	"github.com/sneera-p/trio/bwt/schema"
+	"github.com/sneera-p/trio/bwt/test/natstest"
+	"github.com/sneera-p/trio/bwt/verifier"
 )
 
 func TestIssueAndVerify(t *testing.T) {

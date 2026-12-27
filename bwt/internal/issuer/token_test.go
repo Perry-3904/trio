@@ -14,10 +14,10 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/mock/gomock"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer"
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/schema"
-	"codeberg.org/sneera-p/trio/bwt/test/mocks"
+	"github.com/sneera-p/trio/bwt/internal/issuer"
+	"github.com/sneera-p/trio/bwt/internal/issuer/keybucket"
+	"github.com/sneera-p/trio/bwt/schema"
+	"github.com/sneera-p/trio/bwt/test/mocks"
 )
 
 func TestTokenContents(t *testing.T) {

@@ -9,8 +9,8 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
-	"codeberg.org/sneera-p/trio/bwt/test/natstest"
+	"github.com/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"github.com/sneera-p/trio/bwt/test/natstest"
 )
 
 // wantRevoked is in revokeBucket_test.go.

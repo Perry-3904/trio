@@ -11,8 +11,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/mock/gomock"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/natscache"
-	"codeberg.org/sneera-p/trio/bwt/test/mocks"
+	"github.com/sneera-p/trio/bwt/internal/natscache"
+	"github.com/sneera-p/trio/bwt/test/mocks"
 )
 
 // errOutage and parseNumber are in entry_mock_test.go.

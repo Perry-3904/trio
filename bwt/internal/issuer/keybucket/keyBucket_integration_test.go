@@ -12,9 +12,9 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer/keybucket"
-	verifierbucket "codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/test/natstest"
+	"github.com/sneera-p/trio/bwt/internal/issuer/keybucket"
+	verifierbucket "github.com/sneera-p/trio/bwt/internal/verifier/keybucket"
+	"github.com/sneera-p/trio/bwt/test/natstest"
 )
 
 // wantCurrentKey is in keyBucket_test.go.

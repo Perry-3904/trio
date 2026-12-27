@@ -16,13 +16,13 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/mock/gomock"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer"
-	issuerbucket "codeberg.org/sneera-p/trio/bwt/internal/issuer/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier"
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
-	"codeberg.org/sneera-p/trio/bwt/schema"
-	"codeberg.org/sneera-p/trio/bwt/test/mocks"
+	"github.com/sneera-p/trio/bwt/internal/issuer"
+	issuerbucket "github.com/sneera-p/trio/bwt/internal/issuer/keybucket"
+	"github.com/sneera-p/trio/bwt/internal/verifier"
+	"github.com/sneera-p/trio/bwt/internal/verifier/keybucket"
+	"github.com/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"github.com/sneera-p/trio/bwt/schema"
+	"github.com/sneera-p/trio/bwt/test/mocks"
 )
 
 func TestValidToken(t *testing.T) {

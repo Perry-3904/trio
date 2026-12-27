@@ -5,7 +5,7 @@ import (
 	"crypto/mldsa"
 	"uuid"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/natscache"
+	"github.com/sneera-p/trio/bwt/internal/natscache"
 	"github.com/nats-io/nats.go/jetstream"
 )
 

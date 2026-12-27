@@ -10,8 +10,8 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 	"go.uber.org/mock/gomock"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/test/mocks"
+	"github.com/sneera-p/trio/bwt/internal/verifier/keybucket"
+	"github.com/sneera-p/trio/bwt/test/mocks"
 )
 
 var errOutage = errors.New("outage")

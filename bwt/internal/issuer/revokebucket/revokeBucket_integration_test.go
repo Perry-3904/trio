@@ -7,9 +7,9 @@ import (
 	"time"
 	"uuid"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/issuer/revokebucket"
-	verifierbucket "codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
-	"codeberg.org/sneera-p/trio/bwt/test/natstest"
+	"github.com/sneera-p/trio/bwt/internal/issuer/revokebucket"
+	verifierbucket "github.com/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"github.com/sneera-p/trio/bwt/test/natstest"
 )
 
 // These use the real verifier, to prove that both sides name entries the same way.

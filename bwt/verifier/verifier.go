@@ -10,10 +10,10 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier"
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier/keybucket"
-	"codeberg.org/sneera-p/trio/bwt/internal/verifier/revokebucket"
-	"codeberg.org/sneera-p/trio/bwt/schema"
+	"github.com/sneera-p/trio/bwt/internal/verifier"
+	"github.com/sneera-p/trio/bwt/internal/verifier/keybucket"
+	"github.com/sneera-p/trio/bwt/internal/verifier/revokebucket"
+	"github.com/sneera-p/trio/bwt/schema"
 )
 
 // Verifier is safe for concurrent use.
