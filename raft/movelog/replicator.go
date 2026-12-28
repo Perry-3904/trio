@@ -12,7 +12,7 @@ import (
 const DefaultRetryInterval = 200 * time.Millisecond
 
 var (
-	ErrNotLeader = errors.New("movelog: this player is not the leader")
+	ErrNotLeader = errors.New("movelog: this node is not the leader")
 	ErrEmptyMove = errors.New("movelog: move is empty")
 )
 
@@ -35,13 +35,13 @@ type Message struct {
 }
 
 type Outbound struct {
-	To  election.PlayerID
+	To  election.NodeID
 	Msg Message
 }
 
 type Config struct {
-	ID            election.PlayerID
-	Players       []election.PlayerID
+	ID            election.NodeID
+	Nodes         []election.NodeID
 	Log           *Log
 	Start         time.Time
 	RetryInterval time.Duration
@@ -56,23 +56,23 @@ type peer struct {
 
 type Replicator struct {
 	cfg     Config
-	players []election.PlayerID
+	nodes   []election.NodeID
 	now     time.Time
 	retryAt time.Time
 
-	leader election.PlayerID
+	leader election.NodeID
 	term   uint64
 
-	up    map[election.PlayerID]bool
-	peers map[election.PlayerID]*peer // leader only
+	up    map[election.NodeID]bool
+	peers map[election.NodeID]*peer // leader only
 }
 
 func NewReplicator(cfg Config) (*Replicator, error) {
-	if err := checkPlayers(cfg.Players); err != nil {
+	if err := checkNodes(cfg.Nodes); err != nil {
 		return nil, err
 	}
-	if !slices.Contains(cfg.Players, cfg.ID) {
-		return nil, fmt.Errorf("movelog: player %q is not in the player list", cfg.ID)
+	if !slices.Contains(cfg.Nodes, cfg.ID) {
+		return nil, fmt.Errorf("movelog: node %q is not in the node list", cfg.ID)
 	}
 	if cfg.Log == nil {
 		return nil, errors.New("movelog: Log is required")
@@ -87,26 +87,26 @@ func NewReplicator(cfg Config) (*Replicator, error) {
 		cfg.RetryInterval = DefaultRetryInterval
 	}
 	r := &Replicator{
-		cfg: cfg, players: slices.Clone(cfg.Players),
+		cfg: cfg, nodes: slices.Clone(cfg.Nodes),
 		now: cfg.Start, retryAt: cfg.Start.Add(cfg.RetryInterval),
-		up: make(map[election.PlayerID]bool, len(cfg.Players)),
+		up: make(map[election.NodeID]bool, len(cfg.Nodes)),
 	}
-	for _, p := range r.players {
+	for _, p := range r.nodes {
 		r.up[p] = true
 	}
 	return r, nil
 }
 
-func checkPlayers(players []election.PlayerID) error {
-	if len(players) == 0 {
-		return errors.New("movelog: player list is empty")
+func checkNodes(nodes []election.NodeID) error {
+	if len(nodes) == 0 {
+		return errors.New("movelog: node list is empty")
 	}
-	for i, p := range players {
+	for i, p := range nodes {
 		if p == "" {
-			return errors.New("movelog: empty player ID")
+			return errors.New("movelog: empty node ID")
 		}
-		if slices.Contains(players[:i], p) {
-			return fmt.Errorf("movelog: duplicate player %q", p)
+		if slices.Contains(nodes[:i], p) {
+			return fmt.Errorf("movelog: duplicate node %q", p)
 		}
 	}
 	return nil
@@ -115,7 +115,7 @@ func checkPlayers(players []election.PlayerID) error {
 // SetLeader passes on the election result; an empty leader means there is none.
 // Call it once at the start with Elector.Leader, then on every election event.
 // A new leader opens its term with a no-op entry.
-func (r *Replicator) SetLeader(leader election.PlayerID, term uint64) []Outbound {
+func (r *Replicator) SetLeader(leader election.NodeID, term uint64) []Outbound {
 	if term < r.term || (leader == r.leader && term == r.term) {
 		return nil
 	}
@@ -132,8 +132,8 @@ func (r *Replicator) SetLeader(leader election.PlayerID, term uint64) []Outbound
 			return nil
 		}
 	}
-	r.peers = make(map[election.PlayerID]*peer, len(r.players))
-	for _, p := range r.players {
+	r.peers = make(map[election.NodeID]*peer, len(r.nodes))
+	for _, p := range r.nodes {
 		if p != r.cfg.ID {
 			r.peers[p] = &peer{next: last + 1}
 		}
@@ -143,7 +143,7 @@ func (r *Replicator) SetLeader(leader election.PlayerID, term uint64) []Outbound
 }
 
 // ProposeMove appends a move to the leader's log and sends it to the followers.
-// The move is not final until Log.CommitIndex reaches its index. If this player
+// The move is not final until Log.CommitIndex reaches its index. If this node
 // loses the lead first, another move may take its place.
 func (r *Replicator) ProposeMove(move []byte) (Entry, []Outbound, error) {
 	if !r.leading() {
@@ -160,7 +160,7 @@ func (r *Replicator) ProposeMove(move []byte) (Entry, []Outbound, error) {
 	return e, r.sendAll(), nil
 }
 
-func (r *Replicator) Receive(from election.PlayerID, m Message) []Outbound {
+func (r *Replicator) Receive(from election.NodeID, m Message) []Outbound {
 	if from == r.cfg.ID || !r.up[from] || m.Term != r.term {
 		return nil
 	}
@@ -177,7 +177,7 @@ func (r *Replicator) Receive(from election.PlayerID, m Message) []Outbound {
 	return nil
 }
 
-func (r *Replicator) onAppend(from election.PlayerID, m Message) []Outbound {
+func (r *Replicator) onAppend(from election.NodeID, m Message) []Outbound {
 	reply := Message{Type: AppendReply, Term: r.term, PrevIndex: m.PrevIndex}
 	switch err := r.cfg.Log.MergeEntries(m.PrevIndex, m.PrevTerm, m.Entries); {
 	case err == nil:
@@ -193,7 +193,7 @@ func (r *Replicator) onAppend(from election.PlayerID, m Message) []Outbound {
 	return []Outbound{{from, reply}}
 }
 
-func (r *Replicator) onReply(from election.PlayerID, m Message) []Outbound {
+func (r *Replicator) onReply(from election.NodeID, m Message) []Outbound {
 	p := r.peers[from]
 	if p == nil {
 		return nil
@@ -222,8 +222,8 @@ func (r *Replicator) onReply(from election.PlayerID, m Message) []Outbound {
 // earlier ones. Copies count only for an entry of the current term: a newer
 // leader could still replace an older entry, even one that a majority holds.
 func (r *Replicator) advanceCommit() bool {
-	held := make([]uint64, len(r.players))
-	for i, id := range r.players {
+	held := make([]uint64, len(r.nodes))
+	for i, id := range r.nodes {
 		if id == r.cfg.ID {
 			held[i], _ = r.cfg.Log.LastEntry()
 		} else if p := r.peers[id]; p != nil {
@@ -253,7 +253,7 @@ func (r *Replicator) Tick(now time.Time) []Outbound {
 
 	var out []Outbound
 	last, _ := r.cfg.Log.LastEntry()
-	for _, id := range r.players {
+	for _, id := range r.nodes {
 		if p := r.peers[id]; p != nil && r.up[id] && (p.match < last || p.commit < r.cfg.Log.CommitIndex()) {
 			out = append(out, r.entriesFor(id))
 		}
@@ -261,8 +261,8 @@ func (r *Replicator) Tick(now time.Time) []Outbound {
 	return out
 }
 
-func (r *Replicator) PeerUp(id election.PlayerID) []Outbound {
-	if id == r.cfg.ID || !slices.Contains(r.players, id) {
+func (r *Replicator) PeerUp(id election.NodeID) []Outbound {
+	if id == r.cfg.ID || !slices.Contains(r.nodes, id) {
 		return nil
 	}
 	r.up[id] = true
@@ -274,26 +274,26 @@ func (r *Replicator) PeerUp(id election.PlayerID) []Outbound {
 	return []Outbound{r.entriesFor(id)}
 }
 
-func (r *Replicator) PeerDown(id election.PlayerID) {
+func (r *Replicator) PeerDown(id election.NodeID) {
 	if id != r.cfg.ID {
 		delete(r.up, id)
 	}
 }
 
-// SetPlayers follows Elector.SetRoster. An added player gets entries after PeerUp.
-func (r *Replicator) SetPlayers(players []election.PlayerID) error {
-	if err := checkPlayers(players); err != nil {
+// SetNodes follows Elector.SetRoster. An added node gets entries after PeerUp.
+func (r *Replicator) SetNodes(nodes []election.NodeID) error {
+	if err := checkNodes(nodes); err != nil {
 		return err
 	}
-	for _, p := range r.players {
-		if p != r.cfg.ID && !slices.Contains(players, p) {
+	for _, p := range r.nodes {
+		if p != r.cfg.ID && !slices.Contains(nodes, p) {
 			delete(r.up, p)
 			delete(r.peers, p)
 		}
 	}
-	r.players = slices.Clone(players)
+	r.nodes = slices.Clone(nodes)
 	if r.leading() {
-		r.advanceCommit() // fewer players may need fewer copies; Tick tells the rest
+		r.advanceCommit() // fewer nodes may need fewer copies; Tick tells the rest
 	}
 	return nil
 }
@@ -302,7 +302,7 @@ func (r *Replicator) leading() bool { return r.leader == r.cfg.ID }
 
 func (r *Replicator) sendAll() []Outbound {
 	var out []Outbound
-	for _, id := range r.players {
+	for _, id := range r.nodes {
 		if r.peers[id] != nil && r.up[id] {
 			out = append(out, r.entriesFor(id))
 		}
@@ -310,7 +310,7 @@ func (r *Replicator) sendAll() []Outbound {
 	return out
 }
 
-func (r *Replicator) entriesFor(id election.PlayerID) Outbound {
+func (r *Replicator) entriesFor(id election.NodeID) Outbound {
 	next := r.peers[id].next
 	prev, _ := r.cfg.Log.EntryAtIndex(next - 1)
 	return Outbound{id, Message{

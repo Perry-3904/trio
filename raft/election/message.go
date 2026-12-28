@@ -1,6 +1,6 @@
 package election
 
-type PlayerID string
+type NodeID string
 
 type MessageType int
 
@@ -23,7 +23,7 @@ type Message struct {
 }
 
 type Outbound struct {
-	To  PlayerID
+	To  NodeID
 	Msg Message
 }
 
@@ -37,7 +37,7 @@ const (
 
 type Event struct {
 	Type   EventType
-	Leader PlayerID
+	Leader NodeID
 	Term   uint64
 }
 

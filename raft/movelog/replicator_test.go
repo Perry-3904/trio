@@ -13,7 +13,7 @@ import (
 	"github.com/sneera-p/trio/raft/election"
 )
 
-type id = election.PlayerID
+type id = election.NodeID
 
 const step = 50 * time.Millisecond
 
@@ -24,7 +24,7 @@ type packet struct {
 	log      *Message
 }
 
-// world runs a real Elector and a Replicator for each player.
+// world runs a real Elector and a Replicator for each node.
 type world struct {
 	t        *testing.T
 	now      time.Time
@@ -38,7 +38,7 @@ type world struct {
 	rng      *rand.Rand         // when set, packets are lost, repeated and reordered
 	dropLog  func(Message) bool // when set, chooses log messages to lose
 	decided  []Entry            // the first entry committed at each index, by anyone
-	seen     map[id]uint64      // each player's commit index when last observed
+	seen     map[id]uint64      // each node's commit index when last observed
 }
 
 func newWorld(t *testing.T, n int) *world {
@@ -54,13 +54,13 @@ func newWorld(t *testing.T, n int) *world {
 	for _, p := range w.ids {
 		log := &Log{}
 		e, err := election.NewElector(election.Config{
-			ID: p, Players: w.ids, Leader: "A", Start: w.now,
+			ID: p, Nodes: w.ids, Leader: "A", Start: w.now,
 			LastEntry: log.LastEntry,
 		})
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := NewReplicator(Config{ID: p, Players: w.ids, Log: log, Start: w.now})
+		r, err := NewReplicator(Config{ID: p, Nodes: w.ids, Log: log, Start: w.now})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -126,7 +126,7 @@ func (w *world) wantCommit(want uint64, ids ...id) {
 	}
 }
 
-// send queues what a player's replicator returned, after checking its commits.
+// send queues what a node's replicator returned, after checking its commits.
 func (w *world) send(from id, out []Outbound) {
 	w.t.Helper()
 	w.observe(from)
@@ -286,7 +286,7 @@ func (w *world) check() {
 
 func TestMoveReachesEveryFollower(t *testing.T) {
 	for n := 1; n <= 5; n++ {
-		t.Run(fmt.Sprint(n, " players"), func(t *testing.T) {
+		t.Run(fmt.Sprint(n, " nodes"), func(t *testing.T) {
 			w := newWorld(t, n)
 			w.propose("A", "x")
 			w.propose("A", "y")
@@ -455,7 +455,7 @@ func TestLeaderIgnoresOldReplies(t *testing.T) {
 
 func TestCommitNeedsMajority(t *testing.T) {
 	for n := 1; n <= 5; n++ {
-		t.Run(fmt.Sprint(n, " players"), func(t *testing.T) {
+		t.Run(fmt.Sprint(n, " nodes"), func(t *testing.T) {
 			w := newWorld(t, n)
 			w.deliver()
 			w.wantCommit(1, w.ids...)
@@ -485,7 +485,7 @@ func TestOldTermEntryCommitsOnlyWithCurrentTerm(t *testing.T) {
 	if err := log.MergeEntries(0, 0, []Entry{entry(1, 1, ""), entry(2, 2, "x")}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewReplicator(Config{ID: "A", Players: []id{"A", "B", "C"}, Log: log, Start: time.Unix(1, 0)})
+	r, err := NewReplicator(Config{ID: "A", Nodes: []id{"A", "B", "C"}, Log: log, Start: time.Unix(1, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +503,7 @@ func TestFollowerCommitsOnlyCheckedEntries(t *testing.T) {
 	if err := log.MergeEntries(0, 0, []Entry{entry(1, 1, ""), entry(2, 1, "p"), entry(3, 1, "q")}); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewReplicator(Config{ID: "C", Players: []id{"A", "B", "C"}, Log: log, Start: time.Unix(1, 0)})
+	r, err := NewReplicator(Config{ID: "C", Nodes: []id{"A", "B", "C"}, Log: log, Start: time.Unix(1, 0)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -569,7 +569,7 @@ func TestUncommittedMoveIsReplacedAfterLeaderFails(t *testing.T) {
 	w.check()
 }
 
-func TestRemovingPlayerCanCommit(t *testing.T) {
+func TestRemovingNodeCanCommit(t *testing.T) {
 	w := newWorld(t, 4)
 	w.deliver()
 	w.isolate("D")
@@ -578,7 +578,7 @@ func TestRemovingPlayerCanCommit(t *testing.T) {
 	w.deliver()
 	w.wantCommit(1, "A") // 2 of 4 copies
 
-	if err := w.reps["A"].SetPlayers([]id{"A", "B", "C"}); err != nil {
+	if err := w.reps["A"].SetNodes([]id{"A", "B", "C"}); err != nil {
 		t.Fatal(err)
 	}
 	w.wantCommit(2, "A") // 2 of 3
@@ -587,22 +587,22 @@ func TestRemovingPlayerCanCommit(t *testing.T) {
 	w.wantCommit(2, "B")
 }
 
-func TestSetPlayers(t *testing.T) {
+func TestSetNodes(t *testing.T) {
 	w := newWorld(t, 3)
 	w.deliver()
 	r := w.reps["A"]
 	for _, bad := range [][]id{nil, {"A", ""}, {"A", "A"}} {
-		if err := r.SetPlayers(bad); err == nil {
-			t.Errorf("SetPlayers(%q) succeeded", bad)
+		if err := r.SetNodes(bad); err == nil {
+			t.Errorf("SetNodes(%q) succeeded", bad)
 		}
 	}
-	if err := r.SetPlayers([]id{"A", "B"}); err != nil {
+	if err := r.SetNodes([]id{"A", "B"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, out, _ := r.ProposeMove([]byte("x")); len(out) != 1 || out[0].To != "B" {
 		t.Errorf("sent %v, want one message to B", out)
 	}
-	if err := r.SetPlayers([]id{"A", "B", "D"}); err != nil {
+	if err := r.SetNodes([]id{"A", "B", "D"}); err != nil {
 		t.Fatal(err)
 	}
 	if out := r.PeerUp("D"); len(out) != 1 || out[0].To != "D" {
@@ -613,11 +613,11 @@ func TestSetPlayers(t *testing.T) {
 func TestNewReplicatorRejectsBadConfig(t *testing.T) {
 	now, ab := time.Unix(1, 0), []id{"A", "B"}
 	for name, cfg := range map[string]Config{
-		"no players":     {ID: "A", Log: &Log{}, Start: now},
-		"not a player":   {ID: "Z", Players: ab, Log: &Log{}, Start: now},
-		"no log":         {ID: "A", Players: ab, Start: now},
-		"no start time":  {ID: "A", Players: ab, Log: &Log{}},
-		"negative retry": {ID: "A", Players: ab, Log: &Log{}, Start: now, RetryInterval: -1},
+		"no nodes":       {ID: "A", Log: &Log{}, Start: now},
+		"not a node":     {ID: "Z", Nodes: ab, Log: &Log{}, Start: now},
+		"no log":         {ID: "A", Nodes: ab, Start: now},
+		"no start time":  {ID: "A", Nodes: ab, Log: &Log{}},
+		"negative retry": {ID: "A", Nodes: ab, Log: &Log{}, Start: now, RetryInterval: -1},
 	} {
 		if _, err := NewReplicator(cfg); err == nil {
 			t.Errorf("%s: NewReplicator succeeded", name)

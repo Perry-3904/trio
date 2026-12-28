@@ -13,9 +13,9 @@ const (
 )
 
 type Config struct {
-	ID PlayerID
-	Players []PlayerID
-	Leader PlayerID
+	ID NodeID
+	Nodes []NodeID
+	Leader NodeID
 	Term uint64
 	Start time.Time
 
@@ -42,23 +42,23 @@ type Elector struct {
 
 	role role
 	term uint64
-	votedFor PlayerID
-	leader PlayerID
-	lastLeader PlayerID
+	votedFor NodeID
+	leader NodeID
+	lastLeader NodeID
 
-	up map[PlayerID]bool
-	votes map[PlayerID]bool
+	up map[NodeID]bool
+	votes map[NodeID]bool
 	deadline time.Time
 	majorityLostAt time.Time
 }
 
 func NewElector(cfg Config) (*Elector, error) {
-	r, err := newRoster(cfg.Players)
+	r, err := newRoster(cfg.Nodes)
 	if err != nil {
 		return nil, err
 	}
 	if !r.has(cfg.ID) {
-		return nil, fmt.Errorf("election: player %q is not in the roster", cfg.ID)
+		return nil, fmt.Errorf("election: node %q is not in the roster", cfg.ID)
 	}
 	if cfg.Leader != "" && !r.has(cfg.Leader) {
 		return nil, fmt.Errorf("election: leader %q is not in the roster", cfg.Leader)
@@ -89,7 +89,7 @@ func NewElector(cfg Config) (*Elector, error) {
 		cfg: cfg, roster: r, now: cfg.Start,
 		term: cfg.Term, votedFor: cfg.Leader,
 		leader: cfg.Leader, lastLeader: cfg.Leader,
-		up: make(map[PlayerID]bool, len(r)),
+		up: make(map[NodeID]bool, len(r)),
 	}
 	for _, p := range r {
 		e.up[p] = true
@@ -103,11 +103,11 @@ func NewElector(cfg Config) (*Elector, error) {
 	return e, nil
 }
 
-func (e *Elector) Leader() (id PlayerID, term uint64, ok bool) {
+func (e *Elector) Leader() (id NodeID, term uint64, ok bool) {
 	return e.leader, e.term, e.leader != ""
 }
 
-func (e *Elector) PeerUp(id PlayerID) Output {
+func (e *Elector) PeerUp(id NodeID) Output {
 	var out Output
 	if id == e.cfg.ID || !e.roster.has(id) {
 		return out
@@ -125,7 +125,7 @@ func (e *Elector) PeerUp(id PlayerID) Output {
 	return out
 }
 
-func (e *Elector) PeerDown(id PlayerID) Output {
+func (e *Elector) PeerDown(id NodeID) Output {
 	var out Output
 	if id == e.cfg.ID || !e.up[id] {
 		return out
@@ -156,14 +156,14 @@ func (e *Elector) Tick(now time.Time) Output {
 }
 
 // ONLY call if somefucker disconnects or gets kicked. given that we do implement a kicing option
-func (e *Elector) SetRoster(players []PlayerID) (Output, error) {
+func (e *Elector) SetRoster(nodes []NodeID) (Output, error) {
 	var out Output
-	r, err := newRoster(players)
+	r, err := newRoster(nodes)
 	if err != nil {
 		return out, err
 	}
 	if e.roster.changes(r) > 1 {
-		return out, errors.New("election: change only one player at a time")
+		return out, errors.New("election: change only one node at a time")
 	}
 	if e.role == leading && !r.has(e.cfg.ID) {
 		e.stepDown(&out)
@@ -182,7 +182,7 @@ func (e *Elector) SetRoster(players []PlayerID) (Output, error) {
 	return out, nil
 }
 
-func (e *Elector) Receive(from PlayerID, m Message) Output {
+func (e *Elector) Receive(from NodeID, m Message) Output {
 	var out Output
 	if from == e.cfg.ID || !e.up[from] || !e.roster.has(from) || !e.roster.has(e.cfg.ID) {
 		return out
@@ -209,7 +209,7 @@ func (e *Elector) Receive(from PlayerID, m Message) Output {
 	return out
 }
 
-func (e *Elector) onRequest(out *Output, from PlayerID, m Message) {
+func (e *Elector) onRequest(out *Output, from NodeID, m Message) {
 	if from == e.leader && m.Term > e.term {
 		e.forgetLeader(out, 0)
 	}
@@ -250,7 +250,7 @@ func (e *Elector) candidateIsUpToDate(m Message) bool {
 	return m.LastTerm > term || (m.LastTerm == term && m.LastIndex >= index)
 }
 
-func (e *Elector) onReply(out *Output, from PlayerID, m Message, want role, term uint64) {
+func (e *Elector) onReply(out *Output, from NodeID, m Message, want role, term uint64) {
 	if e.role != want {
 		return
 	}
@@ -267,7 +267,7 @@ func (e *Elector) onReply(out *Output, from PlayerID, m Message, want role, term
 	}
 }
 
-func (e *Elector) onAnnounce(out *Output, from PlayerID, m Message) {
+func (e *Elector) onAnnounce(out *Output, from NodeID, m Message) {
 	if m.Term < e.term {
 		e.send(out, from, Message{Type: StaleTerm, Term: e.term})
 		return
@@ -289,7 +289,7 @@ func (e *Elector) startPreVote(out *Output) {
 }
 
 func (e *Elector) startVoting(out *Output) {
-	e.votes = map[PlayerID]bool{e.cfg.ID: true}
+	e.votes = map[NodeID]bool{e.cfg.ID: true}
 	e.campaignAfter(e.cfg.ElectionTimeout)
 	e.broadcast(out, e.request())
 	e.countVotes(out)
@@ -322,7 +322,7 @@ func (e *Elector) countVotes(out *Output) {
 	}
 }
 
-func (e *Elector) setLeader(out *Output, id PlayerID) {
+func (e *Elector) setLeader(out *Output, id NodeID) {
 	e.leader, e.lastLeader = id, id
 	out.Events = append(out.Events, Event{LeaderElected, id, e.term})
 }
@@ -366,7 +366,7 @@ func (e *Elector) countMajority() {
 	}
 }
 
-func (e *Elector) send(out *Output, to PlayerID, m Message) {
+func (e *Elector) send(out *Output, to NodeID, m Message) {
 	out.Messages = append(out.Messages, Outbound{to, m})
 }
 

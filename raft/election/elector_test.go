@@ -11,24 +11,24 @@ import (
 const step = 50 * time.Millisecond
 
 type packet struct {
-	from, to PlayerID
+	from, to NodeID
 	msg      Message
 }
 
-// entry is the end of a player's log.
+// entry is the end of a node's log.
 type entry struct{ index, term uint64 }
 
 type world struct {
 	t       *testing.T
 	now     time.Time
-	ids     []PlayerID
-	nodes   map[PlayerID]*Elector
-	last    map[PlayerID]entry
-	dead    map[PlayerID]bool
-	links   map[[2]PlayerID]bool
+	ids     []NodeID
+	nodes   map[NodeID]*Elector
+	last    map[NodeID]entry
+	dead    map[NodeID]bool
+	links   map[[2]NodeID]bool
 	queue   []packet
-	events  map[PlayerID][]Event
-	winners map[uint64]PlayerID
+	events  map[NodeID][]Event
+	winners map[uint64]NodeID
 	rng     *rand.Rand
 }
 
@@ -36,16 +36,16 @@ func newWorld(t *testing.T, n int) *world {
 	t.Helper()
 	w := &world{
 		t: t, now: time.Unix(1000, 0),
-		nodes: map[PlayerID]*Elector{}, last: map[PlayerID]entry{},
-		dead: map[PlayerID]bool{}, links: map[[2]PlayerID]bool{},
-		events: map[PlayerID][]Event{}, winners: map[uint64]PlayerID{1: "A"},
+		nodes: map[NodeID]*Elector{}, last: map[NodeID]entry{},
+		dead: map[NodeID]bool{}, links: map[[2]NodeID]bool{},
+		events: map[NodeID][]Event{}, winners: map[uint64]NodeID{1: "A"},
 	}
 	for i := range n {
-		w.ids = append(w.ids, PlayerID(rune('A'+i)))
+		w.ids = append(w.ids, NodeID(rune('A'+i)))
 	}
 	for _, id := range w.ids {
 		e, err := NewElector(Config{
-			ID: id, Players: w.ids, Leader: "A", Start: w.now,
+			ID: id, Nodes: w.ids, Leader: "A", Start: w.now,
 			LastEntry: func() (index, term uint64) { return w.last[id].index, w.last[id].term },
 		})
 		if err != nil {
@@ -61,14 +61,14 @@ func newWorld(t *testing.T, n int) *world {
 	return w
 }
 
-func key(a, b PlayerID) [2]PlayerID {
+func key(a, b NodeID) [2]NodeID {
 	if a > b {
 		a, b = b, a
 	}
-	return [2]PlayerID{a, b}
+	return [2]NodeID{a, b}
 }
 
-func (w *world) handle(id PlayerID, out Output) {
+func (w *world) handle(id NodeID, out Output) {
 	w.t.Helper()
 	for _, m := range out.Messages {
 		w.queue = append(w.queue, packet{id, m.To, m.Msg})
@@ -84,7 +84,7 @@ func (w *world) handle(id PlayerID, out Output) {
 	}
 }
 
-func (w *world) link(a, b PlayerID) {
+func (w *world) link(a, b NodeID) {
 	if a == b || w.dead[a] || w.dead[b] || w.links[key(a, b)] {
 		return
 	}
@@ -93,7 +93,7 @@ func (w *world) link(a, b PlayerID) {
 	w.handle(b, w.nodes[b].PeerUp(a))
 }
 
-func (w *world) cut(a, b PlayerID) {
+func (w *world) cut(a, b NodeID) {
 	if !w.links[key(a, b)] {
 		return
 	}
@@ -107,7 +107,7 @@ func (w *world) cut(a, b PlayerID) {
 	}
 }
 
-func (w *world) isolate(id PlayerID) {
+func (w *world) isolate(id NodeID) {
 	for _, p := range w.ids {
 		if p != id {
 			w.cut(id, p)
@@ -115,12 +115,12 @@ func (w *world) isolate(id PlayerID) {
 	}
 }
 
-func (w *world) crash(id PlayerID) {
+func (w *world) crash(id NodeID) {
 	w.dead[id] = true
 	w.isolate(id)
 }
 
-func (w *world) linkAll(ids ...PlayerID) {
+func (w *world) linkAll(ids ...NodeID) {
 	for i, a := range ids {
 		for _, b := range ids[i+1:] {
 			w.link(a, b)
@@ -160,7 +160,7 @@ func (w *world) run(d time.Duration) {
 	}
 }
 
-func (w *world) wantLeader(want PlayerID, term uint64, ids ...PlayerID) {
+func (w *world) wantLeader(want NodeID, term uint64, ids ...NodeID) {
 	w.t.Helper()
 	for _, id := range ids {
 		got, gotTerm, ok := w.nodes[id].Leader()
@@ -182,7 +182,7 @@ func TestLeaderStaysWhileConnected(t *testing.T) {
 
 func TestLeaderCrashElectsNextInLine(t *testing.T) {
 	for n := 3; n <= 5; n++ {
-		t.Run(fmt.Sprint(n, " players"), func(t *testing.T) {
+		t.Run(fmt.Sprint(n, " nodes"), func(t *testing.T) {
 			w := newWorld(t, n)
 			w.crash("A")
 			w.run(5 * time.Second)
@@ -197,7 +197,7 @@ func TestLeaderCrashElectsNextInLine(t *testing.T) {
 	}
 }
 
-func TestTwoPlayersCannotElectAlone(t *testing.T) {
+func TestTwoNodesCannotElectAlone(t *testing.T) {
 	w := newWorld(t, 2)
 	w.crash("A")
 	w.run(time.Minute)
@@ -225,9 +225,9 @@ func TestElectionWithBrokenLinkBetweenVoters(t *testing.T) {
 	w.wantLeader("B", 2, "B", "C", "D", "E")
 }
 
-func TestStalePlayerCannotWin(t *testing.T) {
+func TestStaleNodeCannotWin(t *testing.T) {
 	w := newWorld(t, 4)
-	w.last = map[PlayerID]entry{"B": {9, 1}, "C": {5, 2}, "D": {5, 2}}
+	w.last = map[NodeID]entry{"B": {9, 1}, "C": {5, 2}, "D": {5, 2}}
 	w.crash("A")
 	w.run(5 * time.Second)
 	w.wantLeader("C", 2, "B", "C", "D")
@@ -320,7 +320,7 @@ func TestOneVotePerTerm(t *testing.T) {
 	w := newWorld(t, 4)
 	w.crash("A")
 	d := w.nodes["D"]
-	vote := func(from PlayerID) bool {
+	vote := func(from NodeID) bool {
 		out := d.Receive(from, Message{Type: VoteRequest, Term: 2})
 		return len(out.Messages) == 1 && out.Messages[0].Msg.Granted
 	}
@@ -338,10 +338,10 @@ func TestOneVotePerTerm(t *testing.T) {
 func TestSplitVoteResolves(t *testing.T) {
 	w := newWorld(t, 5)
 	w.crash("A")
-	for _, c := range []PlayerID{"B", "C"} {
+	for _, c := range []NodeID{"B", "C"} {
 		e := w.nodes[c]
 		e.role, e.term, e.votedFor = candidate, 2, c
-		e.votes = map[PlayerID]bool{c: true}
+		e.votes = map[NodeID]bool{c: true}
 		e.campaignAfter(e.cfg.ElectionTimeout)
 	}
 	w.handle("D", w.nodes["D"].Receive("B", Message{Type: VoteRequest, Term: 2}))
@@ -379,23 +379,23 @@ func TestGameShrinksWithRoster(t *testing.T) {
 
 func TestSetRosterRejectsBadChanges(t *testing.T) {
 	e := newWorld(t, 4).nodes["B"]
-	for _, players := range [][]PlayerID{nil, {"A", "B"}, {"A", "B", "C", "C"}, {"A", "B", "C", ""}} {
-		if _, err := e.SetRoster(players); err == nil {
-			t.Errorf("SetRoster(%q) succeeded", players)
+	for _, nodes := range [][]NodeID{nil, {"A", "B"}, {"A", "B", "C", "C"}, {"A", "B", "C", ""}} {
+		if _, err := e.SetRoster(nodes); err == nil {
+			t.Errorf("SetRoster(%q) succeeded", nodes)
 		}
 	}
 }
 
 func TestNewRejectsBadConfig(t *testing.T) {
 	now := time.Unix(1, 0)
-	ab := []PlayerID{"A", "B"}
+	ab := []NodeID{"A", "B"}
 	for name, cfg := range map[string]Config{
-		"no players":      {ID: "A", Start: now},
-		"not in roster":   {ID: "Z", Players: ab, Start: now},
-		"unknown leader":  {ID: "A", Players: ab, Leader: "Z", Start: now},
-		"duplicate":       {ID: "A", Players: []PlayerID{"A", "A"}, Start: now},
-		"no start time":   {ID: "A", Players: ab},
-		"negative timing": {ID: "A", Players: ab, Start: now, Stagger: -1},
+		"no nodes":        {ID: "A", Start: now},
+		"not in roster":   {ID: "Z", Nodes: ab, Start: now},
+		"unknown leader":  {ID: "A", Nodes: ab, Leader: "Z", Start: now},
+		"duplicate":       {ID: "A", Nodes: []NodeID{"A", "A"}, Start: now},
+		"no start time":   {ID: "A", Nodes: ab},
+		"negative timing": {ID: "A", Nodes: ab, Start: now, Stagger: -1},
 	} {
 		if _, err := NewElector(cfg); err == nil {
 			t.Errorf("%s: New succeeded", name)
@@ -434,7 +434,7 @@ func TestRandomFaults(t *testing.T) {
 		}
 		w.wantLeader(id, term, w.ids...)
 		if t.Failed() {
-			t.Fatalf("seed %d: players disagree after healing", seed)
+			t.Fatalf("seed %d: nodes disagree after healing", seed)
 		}
 	}
 }
